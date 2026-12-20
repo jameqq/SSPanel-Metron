@@ -44,9 +44,13 @@ chmod 0640 storage/manager/secret
 
 将 `storage/manager/secret` 单独做加密备份。每分钟由 Web 账户在项目根目录执行 `php manager/console.php tick`，用于定时任务、暂停失联任务、清理七天前的指标与发送告警。不要使用 root 执行定时巡检。新接口禁止 CDN 缓存和浏览器挑战。禁止代理和调试工具记录绑定码、请求正文和管理员密码。
 
-## 同步 GitHub 正式版
+## 自动同步 GitHub 和 Docker Hub
 
-在项目根目录以 Web 账户执行 `php manager/console.php sync-releases`。首次导入 jameqq/XrayRP 最新正式发布的 Linux amd64 和 arm64 ZIP。之后每次检查最近十条发布，跳过草稿和预发布。网络失败、校验资料未齐时保留已登记版本，下轮重试。同版本、同架构的来源或摘要有冲突时不覆盖。此操作仅向版本库写入记录，不创建部署任务。Docker 镜像继续按注册表清单摘要单独登记。
+在项目根目录以 Web 账户执行 `php manager/console.php sync-releases`。首次导入 jameqq/XrayRP 最新正式发布的 Linux amd64 和 arm64 ZIP。之后每次检查最近十条发布，跳过草稿和预发布。网络失败、校验资料未齐时保留已登记版本，下轮重试。同版本、同架构的来源或摘要有冲突时不覆盖。此操作仅向版本库写入记录，不创建部署任务。
+
+同一任务也检查 Docker Hub 的 `jamqi20/xray2023`。首次只导入最近推送的固定版本，之后按首次同步时间查找新版本。每轮读取最近 25 个标签，接受 8 位日期和三段数字版本（可带 v 或 V. 前缀）。仅发布 latest、测试标签或其他自定义标签时不会创建可升级记录。需要更新固定版本时，请发布新的标签，避免复用同一标签。
+
+同步程序核对 Docker Hub 提供的镜像索引 SHA-256 与 Registry 返回的原始索引，再按索引中的系统、架构和子清单摘要检查 Linux amd64 和 arm64。每个受支持的架构分别登记，同一多架构镜像使用相同的索引摘要。已登记的固定标签如改指其他摘要，面板保留旧记录并提示冲突。网络中断时保留版本库，等待下一轮重试。同步不会推送镜像、重建容器或改变原有升级计划。
 
 在 /etc/cron.d 中配置独立任务，替换账户、路径和 PHP 解释器。更新后从「版本管理」查看最近检查时间。状态文件保存在 `storage/manager/release-sync.json`。停用同步只需要移除这条定时任务。
 
@@ -54,7 +58,7 @@ chmod 0640 storage/manager/secret
 6,16,26,36,46,56 * * * * www cd /path/to/panel && /usr/bin/timeout 180 /usr/bin/php manager/console.php sync-releases >/dev/null
 ```
 
-使用 `php manager/sync-test.php` 在临时表中测试真实 GitHub 元数据、重复运行、文件缺失及重试、校验冲突和任务隔离。需要服务器可访问 GitHub API 与 Release 文件。
+使用 `php manager/sync-test.php` 在临时表中测试真实 GitHub 元数据、重复运行、文件缺失及重试、校验冲突和任务隔离。需要服务器可访问 GitHub API、Release 文件、hub.docker.com、auth.docker.io 和 registry-1.docker.io。Docker 测试还覆盖真实索引与架构比对、断网重试、摘要冲突和浮动标签过滤。
 
 ## 首次绑定
 

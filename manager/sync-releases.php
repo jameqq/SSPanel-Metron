@@ -1,16 +1,22 @@
 <?php
 if (PHP_SAPI !== 'cli') exit(1);
 
-// Only the public release feed and the two fixed checksum paths are requested.
-function bmGithubGet($url, $limit)
+require_once __DIR__.'/sync-docker.php';
+
+function bmReleaseGet($url, $limit, $headers = [])
 {
+    $github = bmGithubHost(parse_url($url,PHP_URL_HOST));
+    if (!$github && !in_array(parse_url($url,PHP_URL_HOST),['hub.docker.com','auth.docker.io','registry-1.docker.io'],true)) {
+        throw new RuntimeException('Unexpected release host');
+    }
     $curl = curl_init($url);
     $data = '';
     curl_setopt_array($curl, [
         CURLOPT_USERAGENT => 'Metron-Release-Sync/1.0',
         CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_TIMEOUT => 20,
         CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-        CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 3,
+        CURLOPT_FOLLOWLOCATION => $github, CURLOPT_MAXREDIRS => 3,
+        CURLOPT_HTTPHEADER => $headers,
         CURLOPT_WRITEFUNCTION => function ($handle, $part) use (&$data, $limit) {
             if (strlen($data) + strlen($part) > $limit) return 0;
             $data .= $part;
@@ -21,10 +27,15 @@ function bmGithubGet($url, $limit)
     $status = curl_getinfo($curl, CURLINFO_HTTP_CODE);
     $host = parse_url(curl_getinfo($curl, CURLINFO_EFFECTIVE_URL), PHP_URL_HOST);
     curl_close($curl);
-    if (!$ok || $status !== 200 || !preg_match('/^(?:api\.github\.com|github\.com|[a-z0-9.-]+\.githubusercontent\.com)$/D', (string)$host)) {
-        throw new RuntimeException('GitHub request failed');
+    if (!$ok || $status !== 200 || ($github && !bmGithubHost($host))) {
+        throw new RuntimeException('Release request failed');
     }
     return $data;
+}
+
+function bmGithubHost($host)
+{
+    return preg_match('/^(?:api\.github\.com|github\.com|[a-z0-9.-]+\.githubusercontent\.com)$/D', (string)$host);
 }
 
 function bmSyncVersions($manager, $feed, $since, $download)
@@ -90,15 +101,24 @@ function bmSyncRun($manager, $dir)
     $path = $dir.'/release-sync.json';
     $old = is_file($path) ? json_decode(file_get_contents($path),true) : [];
     try {
-        $feed = json_decode(bmGithubGet('https://api.github.com/repos/jameqq/XrayRP/releases?per_page=10', 4194304),true,32,JSON_THROW_ON_ERROR);
-        $state = bmSyncVersions($manager,$feed,(int)($old['since']??0),'bmGithubGet');
+        $feed = json_decode(bmReleaseGet('https://api.github.com/repos/jameqq/XrayRP/releases?per_page=10', 4194304),true,32,JSON_THROW_ON_ERROR);
+        $state = bmSyncVersions($manager,$feed,(int)($old['since']??0),'bmReleaseGet');
         $state['ok'] = !$state['pending'] && !$state['conflicts'];
     } catch (\Throwable $e) {
         $state = ['since'=>$old['since']??0,'latest'=>$old['latest']??'','ok'=>false,'error'=>'feed'];
     }
     $state['checked'] = time();
+    $previous = $old['docker'] ?? [];
+    try {
+        $docker = bmSyncDocker($manager,bmDockerTags(),(int)($previous['since']??0),'bmDockerManifest');
+        $docker['ok'] = !$docker['pending'] && !$docker['conflicts'];
+    } catch (\Throwable $e) {
+        $docker = ['since'=>$previous['since']??0,'latest'=>$previous['latest']??'','ok'=>false,'error'=>'feed'];
+    }
+    $docker['checked'] = time();
+    $state['docker'] = $docker;
     $data = json_encode($state,JSON_THROW_ON_ERROR);
     if (file_put_contents($path.'.tmp',$data)!==strlen($data) || !rename($path.'.tmp',$path)) throw new RuntimeException('Cannot save release status');
     echo $data.PHP_EOL;
-    if (!$state['ok']) exit(2);
+    if (!$state['ok'] || !$docker['ok']) exit(2);
 }
