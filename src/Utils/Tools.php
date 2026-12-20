@@ -492,6 +492,11 @@ class Tools
         return ctype_digit($str);
     }
 
+    public static function ss2022UserKey(string $uuid, string $method): string
+    {
+        return base64_encode(substr($uuid, 0, $method === '2022-blake3-aes-128-gcm' ? 16 : 32));
+    }
+
     public static function v2Array($node)
     {
         $server = explode(';', $node);
@@ -499,7 +504,10 @@ class Tools
             'host' => '',
             'path' => '',
             'tls' => '',
-            'verify_cert' => true
+            'verify_cert' => true,
+            'vtype' => 'vmess://',
+            'servicename' => '',
+            'enable_xtls' => ''
         ];
         $item['add'] = $server[0];
         if ($server[1] == '0' || $server[1] == '') {
@@ -519,7 +527,7 @@ class Tools
                 $item['tls'] = 'tls';
             } elseif ($server[3] == 'grpc') {
                 $item['net'] = 'grpc';
-            } elseif ($server[4] == 'grpc') {
+            } elseif (isset($server[4]) && $server[4] == 'grpc') {
                 $item['net'] = 'grpc';
             }
         }
@@ -546,9 +554,6 @@ class Tools
                 $item['localserver'] = $item['add'];
                 $item['add'] = $item['relayserver'];
                 unset($item['relayserver']);
-                if ($item['tls'] == 'tls') {
-                    $item['verify_cert'] = false;
-                }
             }
             if (array_key_exists('outside_port', $item)) {
                 $item['port'] = (int)$item['outside_port'];
@@ -579,6 +584,9 @@ class Tools
         if (count($server) >= 7 && $server[6] != '') {
             $item = array_merge($item, URL::parse_args($server[6]));
         }
+
+        if (!isset($item['sni'])) $item['sni'] = $item['host'];
+        if (!empty($item['security']) && $item['security'] === 'reality') $item['tls'] = 'tls';
 
         return $item;
     }

@@ -58,4 +58,18 @@ class BaseController
     {
         return $response->withJson($resource);
     }
+
+    protected function syncJson($request, $response, $resource)
+    {
+        $json = $response->withJson($resource);
+        if ($request->getHeaderLine('X-XrayRP-Sync') !== '2') {
+            return $json;
+        }
+        $tag = 'W/"' . hash('sha256', (string) $json->getBody()) . '"';
+        $response = $response->withHeader('ETag', $tag)->withHeader('Cache-Control', 'private, no-store');
+        if (in_array($tag, array_map('trim', explode(',', $request->getHeaderLine('If-None-Match'))), true)) {
+            return $response->withStatus(304)->withBody(new \Slim\Http\Body(fopen('php://temp', 'r+')));
+        }
+        return $json->withHeader('ETag', $tag)->withHeader('Cache-Control', 'private, no-store');
+    }
 }

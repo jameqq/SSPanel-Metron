@@ -8,6 +8,11 @@ class AppURI
 {
     public static function getItemUrl(array $item, int $is_ss)
     {
+        $item = self::normalizeItem($item);
+        if ($is_ss && strpos($item['method'], '2022-') === 0) {
+            return 'ss://' . rawurlencode($item['method']) . ':' . rawurlencode($item['passwd'])
+                . '@' . self::uriHost($item['address']) . ':' . $item['port'] . '#' . rawurlencode($item['remark']);
+        }
         $ss_obfs_list = Config::getSupportParam('ss_obfs');
         if (!$is_ss) {
             $ssurl = $item['address'] . ':' . $item['port'] . ':' . $item['protocol'] . ':' . $item['method'] . ':' . $item['obfs'] . ':' . Tools::base64_url_encode($item['passwd'])
@@ -20,14 +25,14 @@ class AppURI
         }
 
         if ($is_ss == 2) {
-            $personal_info = $item['method'] . ':' . $item['passwd'] . '@' . $item['address'] . ':' . $item['port'];
+            $personal_info = $item['method'] . ':' . $item['passwd'] . '@' . self::uriHost($item['address']) . ':' . $item['port'];
             $ssurl = 'ss://' . Tools::base64_url_encode($personal_info);
             $ssurl .= ($_ENV['add_appName_to_ss_uri'] === true
                 ? '#' . rawurlencode($_ENV['appName'] . ' - ' . $item['remark'])
                 : '#' . rawurlencode($item['remark']));
         } else {
             $personal_info = $item['method'] . ':' . $item['passwd'];
-            $ssurl = 'ss://' . Tools::base64_url_encode($personal_info) . '@' . $item['address'] . ':' . $item['port'];
+            $ssurl = 'ss://' . Tools::base64_url_encode($personal_info) . '@' . self::uriHost($item['address']) . ':' . $item['port'];
             $plugin = '';
             if ($item['obfs'] == 'v2ray' || in_array($item['obfs'], $ss_obfs_list)) {
                 if (strpos($item['obfs'], 'http') !== false) {
@@ -35,7 +40,8 @@ class AppURI
                 } elseif (strpos($item['obfs'], 'tls') !== false) {
                     $plugin .= 'obfs-local;obfs=tls';
                 } else {
-                    $plugin .= 'v2ray;' . $item['obfs_param'];
+                    $plugin .= 'v2ray-plugin;mode=websocket;host=' . $item['host'] . ';path=' . $item['path']
+                        . ($item['tls'] === 'tls' ? ';tls' : '');
                 }
                 if ($item['obfs_param'] != '' && $item['obfs'] != 'v2ray') {
                     $plugin .= ';obfs-host=' . $item['obfs_param'];
@@ -51,143 +57,145 @@ class AppURI
         return $ssurl;
     }
 
-public static function getV2RayNURI(array $item)
-{
-    $return = null;
-    switch ($item['type']) {
-        case 'vmess':
-            if (isset($item['vtype']) && (string)$item['vtype'] == "vmess://") {
-                $node = [
-                    'v' => "2",
-                    'ps' => $item['remark'],
-                    'add' => $item['add'],
-                    'port' => (string)$item['port'],
-                    'id' => $item['id'],
-                    'aid' => (string)$item['aid'],
-                    'net' => $item['net'],
-                    'type' => $item['net'] == 'grpc' ? "multi" : $item['headerType'],
-                    'host' => $item['net'] == 'grpc' ? '' : $item['host'],
-                    'path' => $item['net'] == 'grpc' ? $item['servicename'] : $item['path'],
-                    'tls' => $item['tls'],
-                    'sni' => $item['sni']
-                ];
-                $return = 'vmess://' . base64_encode(json_encode($node, 320));
-            } else {
-                $return = 'vless://' . $item['id'] . "@" . (string)$item['add'] . ":" . $item['port'] . "?encryption=none";
-                $return .= "&type=" . $item['net'];
-
-                if ($item['tls'] == "tls") {
-                    if (isset($item['flow'])) $return .= "&flow=" . $item['flow'];
-                    if (isset($item['security']) && $item['security'] == "reality") {
-                        $return .= "&security=" . $item['security'];
-                        if (isset($item['publicKey'])) $return .= "&pbk=" . $item['publicKey'];
-                        if (isset($item['shortId'])) $return .= "&sid=" . $item['shortId'];
-                    } else {
-                        $return .= "&security=" . $item['tls'];
-                    }
-                    $return .= "&fp=chrome";
-                }
-
-                if ($item['host'] != "") $return .= "&host=" . rawurlencode($item['host']);
-                if ($item['host'] != "") $return .= "&sni=" . $item['host'];
-                if ($item['path'] != "") $return .= "&path=" . rawurlencode($item['path']);
-                if ($item['net'] == "xhttp" && isset($item['mode']) && $item['mode'] != "") {
-                    $return .= "&mode=" . rawurlencode($item['mode']);
-                }
-                if ($item['net'] == "grpc") $return .= "&mode=multi&serviceName=" . $item['servicename'];
-                else if ($item['headerType'] != "") $return .= "&headerType=" . $item['headerType'];
-
-                // ? ���� ECH ֧��
-                if (isset($item['ech']) && $item['ech'] != "") {
-                    $return .= "&ech=" . rawurlencode($item['ech']);
-                }
-
-                if ($item['remark'] != "") $return .= "#" . rawurlencode($item['remark']);
+    public static function normalizeItem(array $item): array
+    {
+        $item += ['host' => '', 'path' => '', 'tls' => '', 'security' => '', 'net' => 'tcp',
+            'headerType' => 'none', 'servicename' => '', 'flow' => '', 'aid' => 0,
+            'verify_cert' => true, 'obfs' => 'plain', 'obfs_param' => '', 'protocol_param' => ''];
+        $item['address'] = trim($item['address'] ?? $item['add'] ?? '', '[]');
+        $item['add'] = $item['address'];
+        if ($item['type'] === 'vmess' && ($item['vtype'] ?? '') === 'vless://') {
+            $item['type'] = 'vless';
+        }
+        if ($item['net'] === 'splithttp') $item['net'] = 'xhttp';
+        if ($item['net'] === 'xhttp') {
+            $item['path'] = $item['path'] !== '' ? $item['path'] : '/';
+            $item['mode'] = !empty($item['mode']) ? $item['mode'] : 'auto';
+            if (isset($item['extra']) && is_array($item['extra'])) {
+                $item['extra'] = json_encode($item['extra'], JSON_UNESCAPED_SLASHES);
             }
-            break;
-
-        case 'vless':
-            $node = 'vless://' . $item['id'] . '@' . $item['add'] . ':' . $item['port']
-                . '?encryption=none&type=' . $item['net'] . '&headerType=none';
-
-            if (isset($item['host']) && $item['host']) {
-                $node .= '&host=' . $item['host'];
-                $node .= '&sni=' . $item['host'];
-            }
-            if (isset($item['path']) && $item['path']) $node .= '&path=' . $item['path'];
-            if ($item['net'] == "xhttp" && isset($item['mode']) && $item['mode'] != "") $node .= '&mode=' . $item['mode'];
-
-            if (isset($item['tls']) && $item['tls'] == "tls") {
-                if (isset($item['flow'])) $node .= '&flow=' . $item['flow'];
-                if (isset($item['security']) && $item['security'] == "reality") {
-                    $node .= "&security=" . $item['security'];
-                    if (isset($item['publicKey'])) $node .= "&pbk=" . $item['publicKey'];
-                    if (isset($item['shortId'])) $node .= "&sid=" . $item['shortId'];
-                } else {
-                    $node .= "&security=" . $item['tls'];
-                }
-                $node .= "&fp=chrome";
-            }
-
-            if ($item['net'] == "grpc") $node .= "&mode=multi&serviceName=" . $item['servicename'];
-            else if ($item['headerType'] != "") $node .= "&headerType=" . $item['headerType'];
-
-            // ? ���� ECH ֧��
-            if (isset($item['ech']) && $item['ech'] != "") {
-                $node .= "&ech=" . rawurlencode($item['ech']);
-            }
-
-            $return = $node . '#' . rawurlencode($item['remark']);
-            break;
-        case 'hysteria2':
-            $query = [
-                'sni' => $item['sni'],
-                'insecure' => $item['insecure'] ? 1 : 0
-            ];
-            if (!empty($item['obfs'])) {
-                $query['obfs'] = $item['obfs'];
-            }
-            if (!empty($item['obfs_password'])) {
-                $query['obfs-password'] = $item['obfs_password'];
-            }
-            if (!empty($item['alpn'])) {
-                $query['alpn'] = implode(',', $item['alpn']);
-            }
-            $return = 'hysteria2://' . $item['passwd'] . '@' . $item['address'] . ':' . $item['port'] . '?' . http_build_query($query) . '#' . rawurlencode($item['remark']);
-            break;
-        case 'tuic':
-            $query = [
-                'sni' => $item['sni'],
-                'congestion_control' => $item['congestion_control'],
-                'udp_relay_mode' => $item['udp_relay_mode'],
-                'allow_insecure' => $item['insecure'] ? 1 : 0
-            ];
-            if (!empty($item['alpn'])) {
-                $query['alpn'] = implode(',', $item['alpn']);
-            }
-            if (!empty($item['zero_rtt_handshake'])) {
-                $query['zero_rtt_handshake'] = 1;
-            }
-            $return = 'tuic://' . $item['id'] . ':' . $item['passwd'] . '@' . $item['address'] . ':' . $item['port'] . '?' . http_build_query($query) . '#' . rawurlencode($item['remark']);
-            break;
-        case 'anytls':
-            $query = [
-                'sni' => $item['sni'],
-                'insecure' => $item['insecure'] ? 1 : 0
-            ];
-            if (!empty($item['alpn'])) {
-                $query['alpn'] = implode(',', $item['alpn']);
-            }
-            $return = 'anytls://' . $item['passwd'] . '@' . $item['address'] . ':' . $item['port'] . '?' . http_build_query($query) . '#' . rawurlencode($item['remark']);
-            break;
+        }
+        if ($item['type'] === 'hysteria2' && $item['obfs'] === 'plain') {
+            $item['obfs'] = '';
+        }
+        if ($item['net'] === 'raw') $item['net'] = 'tcp';
+        if ($item['net'] === 'tls') {
+            $item['net'] = 'tcp';
+            $item['tls'] = 'tls';
+        }
+        if ($item['security'] === 'tls') $item['tls'] = 'tls';
+        if ($item['tls'] === 'reality' || $item['security'] === 'reality') {
+            $item['security'] = 'reality';
+            $item['tls'] = 'tls';
+        }
+        if (!isset($item['sni']) || $item['sni'] === '') {
+            $item['sni'] = $item['host'] !== '' ? $item['host'] : $item['address'];
+        }
+        $item['servicename'] = $item['serviceName'] ?? $item['servicename'];
+        $item['publicKey'] = $item['publicKey'] ?? $item['pbk'] ?? '';
+        $item['shortId'] = $item['shortId'] ?? $item['sid'] ?? '';
+        $item['fp'] = $item['fp'] ?? $item['fingerprint'] ?? 'chrome';
+        if (isset($item['insecure'])) {
+            $item['insecure'] = filter_var($item['insecure'], FILTER_VALIDATE_BOOLEAN);
+        } else {
+            $item['insecure'] = !filter_var($item['verify_cert'], FILTER_VALIDATE_BOOLEAN);
+        }
+        $item['verify_cert'] = !$item['insecure'];
+        if (isset($item['alpn']) && !is_array($item['alpn'])) {
+            $item['alpn'] = array_values(array_filter(array_map('trim', explode(',', $item['alpn']))));
+        }
+        $item['alpn'] = $item['alpn'] ?? [];
+        $item['port'] = (int) $item['port'];
+        return $item;
     }
 
-    return $return;
-}
+    private static function uriHost(string $host): string
+    {
+        $host = trim($host, '[]');
+        return strpos($host, ':') !== false ? '[' . $host . ']' : $host;
+    }
+
+    public static function getV2RayNURI(array $item)
+    {
+        $item = self::normalizeItem($item);
+        $type = $item['type'];
+        if ($type === 'vmess') {
+            $node = ['v' => '2', 'ps' => $item['remark'], 'add' => $item['add'],
+                'port' => (string) $item['port'], 'id' => $item['id'], 'aid' => (string) $item['aid'],
+                'scy' => $item['cipher'] ?? 'auto', 'net' => $item['net'],
+                'type' => $item['headerType'], 'host' => $item['host'],
+                'path' => $item['net'] === 'grpc' ? $item['servicename'] : $item['path'],
+                'tls' => $item['tls'], 'sni' => $item['sni']];
+            if (!empty($item['alpn'])) $node['alpn'] = implode(',', $item['alpn']);
+            if ($item['tls'] === 'tls') {
+                $node['fp'] = $item['fp'];
+                $node['allowInsecure'] = $item['insecure'];
+            }
+            return 'vmess://' . base64_encode(json_encode($node, 320));
+        }
+        $query = [];
+        if (in_array($type, ['vless', 'trojan'], true)) {
+            $credential = $type === 'vless' ? $item['id'] : $item['passwd'];
+            if ($type === 'vless') $query['encryption'] = $item['encryption'] ?? 'none';
+            $query['type'] = $item['net'];
+            $query['security'] = $item['security'] === 'reality' ? 'reality' : ($item['tls'] ?: 'none');
+            if ($query['security'] !== 'none') {
+                $query['sni'] = $item['sni'];
+                $query['fp'] = $item['fp'];
+                $query['allowInsecure'] = $item['insecure'] ? 1 : 0;
+                if (!empty($item['alpn'])) $query['alpn'] = implode(',', $item['alpn']);
+            }
+            if ($item['flow'] !== '') $query['flow'] = $item['flow'];
+            if ($query['security'] === 'reality') {
+                $query['pbk'] = $item['publicKey'];
+                $query['sid'] = $item['shortId'];
+                if (isset($item['spx'])) $query['spx'] = $item['spx'];
+            }
+            if ($item['host'] !== '') $query['host'] = $item['host'];
+            if ($item['path'] !== '') $query['path'] = $item['path'];
+            if ($item['net'] === 'grpc') {
+                $query['serviceName'] = $item['servicename'];
+                $query['mode'] = $item['mode'] ?? 'gun';
+            } elseif ($item['net'] === 'xhttp') {
+                $query['mode'] = $item['mode'] ?? 'auto';
+                if (!empty($item['extra'])) $query['extra'] = $item['extra'];
+            } else {
+                $query['headerType'] = $item['headerType'];
+            }
+        } elseif ($type === 'hysteria2') {
+            $credential = $item['passwd'];
+            $query = ['sni' => $item['sni'], 'insecure' => $item['insecure'] ? 1 : 0];
+            foreach (['up_mbps' => 'upmbps', 'down_mbps' => 'downmbps', 'obfs' => 'obfs',
+                'obfs_password' => 'obfs-password', 'mport' => 'mport'] as $key => $name) {
+                if (isset($item[$key]) && $item[$key] !== '') $query[$name] = $item[$key];
+            }
+        } elseif ($type === 'tuic') {
+            $credential = $item['id'];
+            $query = ['sni' => $item['sni'], 'congestion_control' => $item['congestion_control'],
+                'udp_relay_mode' => $item['udp_relay_mode'], 'allow_insecure' => $item['insecure'] ? 1 : 0,
+                'zero_rtt_handshake' => !empty($item['zero_rtt_handshake']) ? 1 : 0];
+        } elseif ($type === 'anytls') {
+            $credential = $item['passwd'];
+            $query = ['sni' => $item['sni'], 'insecure' => $item['insecure'] ? 1 : 0];
+        } else {
+            return null;
+        }
+        if (!empty($item['alpn'])) $query['alpn'] = implode(',', $item['alpn']);
+        if (!empty($item['ech'])) $query['ech'] = $item['ech'];
+        $auth = rawurlencode($credential);
+        if ($type === 'tuic') $auth .= ':' . rawurlencode($item['passwd']);
+        return $type . '://' . $auth . '@' . self::uriHost($item['address']) . ':' . $item['port']
+            . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986) . '#' . rawurlencode($item['remark']);
+    }
 
 
     public static function getSurgeURI(array $item, int $version)
     {
+        $item = self::normalizeItem($item);
+        if ($item['type'] === 'trojan' && $item['net'] !== 'tcp') return null;
+        if ($item['type'] === 'vmess' && !in_array($item['net'], ['tcp', 'ws', 'http'], true)) return null;
+        if ($item['security'] === 'reality' || $item['tls'] === 'xtls') return null;
+
         $return = null;
         switch ($version) {
             case 2:
@@ -207,9 +215,11 @@ public static function getV2RayNURI(array $item)
                         $return = ($item['remark'] . ' = ss, ' . $item['address'] . ', ' . $item['port'] . ', encrypt-method=' . $item['method'] . ', password=' . $item['passwd'] . URL::getSurgeObfs($item) . ', udp-relay=true');
                         break;
                     case 'vmess':
+                        $tls = '';
+                        $sni = '';
                         if ($item['tls'] == 'tls') {
                             $tls = ', tls=true';
-                            $sni = $item['sni'] ? ', ' . $item['sni'] : '';
+                            $sni = $item['sni'] ? ', sni=' . $item['sni'] : '';
                         }
                         $ws = ($item['net'] == 'ws'
                             ? ', ws=true, ws-path=' . $item['path'] . ', ws-headers=host:' . $item['host']
@@ -217,7 +227,7 @@ public static function getV2RayNURI(array $item)
                         $return = $item['remark'] . ' = vmess, ' . $item['add'] . ', ' . $item['port'] . ', username = ' . $item['id'] . $ws . $tls . $sni;
                         break;
                     case 'trojan':
-                        $return = ($item['remark'] . ' = trojan, ' . $item['address'] . ', ' . $item['port'] . ', password=' . $item['passwd']) . ", sni=" . $item['host'];
+                        $return = ($item['remark'] . ' = trojan, ' . $item['address'] . ', ' . $item['port'] . ', password=' . $item['passwd']) . ", sni=" . $item['sni'];
                         break;
                 }
                 break;
@@ -227,6 +237,11 @@ public static function getV2RayNURI(array $item)
 
     public static function getQuantumultURI(array $item, bool $base64_encode = false)
     {
+        $item = self::normalizeItem($item);
+        if ($item['type'] === 'trojan' && $item['net'] !== 'tcp') return null;
+        if ($item['type'] === 'vmess' && !in_array($item['net'], ['tcp', 'ws', 'http'], true)) return null;
+        if ($item['security'] === 'reality' || $item['tls'] === 'xtls') return null;
+
         $return = null;
         switch ($item['type']) {
             case 'ss':
@@ -266,6 +281,11 @@ public static function getV2RayNURI(array $item)
 
     public static function getQuantumultXURI(array $item)
     {
+        $item = self::normalizeItem($item);
+        if ($item['type'] === 'trojan' && $item['net'] !== 'tcp') return null;
+        if ($item['type'] === 'vmess' && !in_array($item['net'], ['tcp', 'ws', 'http'], true)) return null;
+        if ($item['security'] === 'reality' || $item['tls'] === 'xtls') return null;
+
         $return = null;
         switch ($item['type']) {
             case 'ss':
@@ -300,7 +320,7 @@ public static function getV2RayNURI(array $item)
                 $return .= (', ssr-protocol=' . $item['protocol']);
                 $return .= (', ssr-protocol-param=' . $item['protocol_param']);
                 $return .= (', obfs=' . $item['obfs']);
-                $return .= (', obfs-host="' . $item['obfs_param']);
+                $return .= (', obfs-host="' . $item['obfs_param'] . '"');
                 $return .= (', tag=' . $item['remark']);
                 break;
             case 'vmess':
@@ -326,8 +346,8 @@ public static function getV2RayNURI(array $item)
                 break;
             case 'trojan':
                 // ;trojan=example.com:443, password=pwd, over-tls=true, tls-verification=true, fast-open=false, udp-relay=false, tag=trojan-tls-01
-                $return = ('trojan=' . $item['address'] . ':' . $item['port'] . ', password=' . $item['passwd'] . ', tls-host=' . $item['host']);
-                $return .= ', over-tls=true, tls-verification=true';
+                $return = ('trojan=' . $item['address'] . ':' . $item['port'] . ', password=' . $item['passwd'] . ', tls-host=' . $item['sni']);
+                $return .= ', over-tls=true, tls-verification=' . ($item['insecure'] ? 'false' : 'true');
                 $return .= (', tag=' . $item['remark']);
                 break;
         }
@@ -336,6 +356,11 @@ public static function getV2RayNURI(array $item)
 
     public static function getSurfboardURI(array $item)
     {
+        $item = self::normalizeItem($item);
+        if ($item['type'] === 'trojan' && $item['net'] !== 'tcp') return null;
+        if ($item['type'] === 'vmess' && !in_array($item['net'], ['tcp', 'ws', 'http'], true)) return null;
+        if ($item['security'] === 'reality' || $item['tls'] === 'xtls') return null;
+
         $return = null;
         switch ($item['type']) {
             case 'ss':
@@ -374,7 +399,7 @@ public static function getV2RayNURI(array $item)
                 }
                 break;
             case 'trojan':
-                $return = $item['remark'] . ' = trojan,' . $item['address'] . ', ' . $item['port'] . ', password=' . $item['passwd'] . ',sni=' . $item['host'];
+                $return = $item['remark'] . ' = trojan,' . $item['address'] . ', ' . $item['port'] . ', password=' . $item['passwd'] . ',sni=' . $item['sni'];
                 break;
         }
         return $return;
@@ -382,6 +407,9 @@ public static function getV2RayNURI(array $item)
 
     public static function getClashURI(array $item)
     {
+        $item = self::normalizeItem($item);
+        if (in_array($item['type'], ['vless', 'hysteria2', 'tuic', 'anytls'], true)) return null;
+        if ($item['type'] === 'ssr' && (strpos($item['method'], '2022-') === 0 || strpos($item['method'], '-gcm') !== false || strpos($item['method'], 'poly1305') !== false)) return null;
         $return = null;
         switch ($item['type']) {
             case 'ss':
@@ -399,19 +427,6 @@ public static function getV2RayNURI(array $item)
                     'password' => $item['passwd'],
                     'udp' => true
                 ];
-                if (in_array($item['method'], [
-                    '2022-blake3-aes-128-gcm','2022-blake3-aes-256-gcm','2022-blake3-chacha20-poly1305'
-                ])){
-                    if ($item['method'] === '2022-blake3-aes-128-gcm'){
-                        $serverKey = base64_encode(substr(md5($item['id']), 0, 16));
-                        $userKey = base64_encode(substr($item['passwd'], 0, 16));
-                    } else {
-                        $serverKey = base64_encode(substr(md5($item['id']), 0, 32));
-                        $userKey = base64_encode(substr($item['passwd'], 0, 32));
-                    }
-                    $return['password'] = "{$serverKey}:{$userKey}";
-                    break;
-                }
 
                 if ($item['obfs'] != 'plain') {
                     switch ($item['obfs']) {
@@ -468,7 +483,7 @@ public static function getV2RayNURI(array $item)
                 ];
                 break;
             case 'vmess':
-                if (!in_array($item['net'], array('ws', 'tcp', 'grpc'))) {
+                if (!in_array($item['net'], array('ws', 'tcp', 'grpc', 'http', 'h2'))) {
                     break;
                 }
                 $return = [
@@ -563,11 +578,14 @@ public static function getV2RayNURI(array $item)
                 ];
                 break;
         }
-        return $return;
+        return self::finishClash($item, $return, false);
     }
 
     public static function getClashMetaURI(array $item)
     {
+        $item = self::normalizeItem($item);
+        
+        if ($item['type'] === 'ssr' && (strpos($item['method'], '2022-') === 0 || strpos($item['method'], '-gcm') !== false || strpos($item['method'], 'poly1305') !== false)) return null;
         $return = null;
         switch ($item['type']) {
             case 'ss':
@@ -640,7 +658,7 @@ public static function getV2RayNURI(array $item)
                 ];
                 break;
             case 'vmess':
-                if (!in_array($item['net'], array('ws', 'tcp', 'grpc'))) {
+                if (!in_array($item['net'], array('ws', 'tcp', 'grpc', 'http', 'h2', 'xhttp', 'httpupgrade'))) {
                     break;
                 }
                 $return = [
@@ -676,7 +694,7 @@ public static function getV2RayNURI(array $item)
                 }
                 break;
             case 'vless':
-                if (!in_array($item['net'], array('ws', 'tcp', 'grpc', 'xhttp'))) {
+                if (!in_array($item['net'], array('ws', 'tcp', 'grpc', 'http', 'h2', 'xhttp', 'httpupgrade'))) {
                     break;
                 }
                 $return = [
@@ -690,6 +708,10 @@ public static function getV2RayNURI(array $item)
                     'udp' => true
                 ];
 
+                if (!empty($item['encryption']) && $item['encryption'] !== 'none') {
+                    $return['encryption'] = $item['encryption'];
+                }
+
                 if ($item['tls'] == 'tls') {
                     $return['tls'] = true;
                     $return['servername'] = isset($item['sni']) ? $item['sni'] : $item['host'];
@@ -698,6 +720,9 @@ public static function getV2RayNURI(array $item)
                         $return['reality-opts']['public-key'] = isset($item['publicKey']) ? $item['publicKey'] : "";
                         $return['reality-opts']['short-id'] = isset($item['shortId']) ? $item['shortId'] : "";
                     }
+                }
+                if (isset($item['ech']) && $item['ech'] !== '') {
+                    $return['ech'] = $item['ech'];
                 }
                 if ($item['net'] == 'tcp') {
                     $return['network'] = 'tcp';
@@ -757,6 +782,9 @@ public static function getV2RayNURI(array $item)
                     $return['obfs'] = $item['obfs'];
                     $return['obfs-password'] = $item['obfs_password'];
                 }
+                if (isset($item['ech']) && $item['ech'] !== '') {
+                    $return['ech'] = $item['ech'];
+                }
                 break;
             case 'tuic':
                 $return = [
@@ -772,6 +800,9 @@ public static function getV2RayNURI(array $item)
                     'skip-cert-verify' => $item['insecure'],
                     'congestion-controller' => $item['congestion_control']
                 ];
+                if (isset($item['ech']) && $item['ech'] !== '') {
+                    $return['ech'] = $item['ech'];
+                }
                 break;
             case 'anytls':
                 $return = [
@@ -784,13 +815,20 @@ public static function getV2RayNURI(array $item)
                     'alpn' => $item['alpn'],
                     'skip-cert-verify' => $item['insecure']
                 ];
+                if (isset($item['ech']) && $item['ech'] !== '') {
+                    $return['ech'] = $item['ech'];
+                }
                 break;
         }
-        return $return;
+        return self::finishClash($item, $return, true);
     }
 
     public static function getShadowrocketURI(array $item)
     {
+        $item = self::normalizeItem($item);
+        if (in_array($item['type'], ['vless', 'trojan', 'hysteria2', 'tuic', 'anytls'], true)) {
+            return self::getV2RayNURI($item);
+        }
         $return = null;
         switch ($item['type']) {
             case 'ss':
@@ -806,7 +844,7 @@ public static function getV2RayNURI(array $item)
                             'mode' => 'websocket',
                         ];
                         $v2rayplugin['tls'] = $item['tls'] == 'tls' ? true : false;
-                        $return = ('ss://' . Tools::base64_url_encode($item['method'] . ':' . $item['passwd'] . '@' . $item['address'] . ':' . $item['port']) . '?v2ray-plugin=' . base64_encode(json_encode($v2rayplugin)) . '#' . rawurlencode($item['remark']));
+                        $return = ('ss://' . Tools::base64_url_encode($item['method'] . ':' . $item['passwd'] . '@' . self::uriHost($item['address']) . ':' . $item['port']) . '?v2ray-plugin=' . base64_encode(json_encode($v2rayplugin)) . '#' . rawurlencode($item['remark']));
                     }
                     if ($item['obfs'] == 'plain') {
                         $return = (self::getItemUrl($item, 2));
@@ -862,7 +900,7 @@ public static function getV2RayNURI(array $item)
 
             case 'vless':
                 $node = 'vless://' . $item['id'] . '@' . $item['add'] . ':' . $item['port']
-                    . '?encryption=none&type=' . $item['net'] . '&headerType=none';
+                    . '?encryption=' . rawurlencode(!empty($item['encryption']) ? $item['encryption'] : 'none') . '&type=' . $item['net'] . '&headerType=none';
                 if (isset($item['host']) && $item['host']) {
                     $node .= '&host=' . $item['host'];
                     $node .= '&sni=' . $item['host'];
@@ -892,7 +930,7 @@ public static function getV2RayNURI(array $item)
                 break;
 
 	    case 'trojan':
-                $return = ('trojan://' . $item['passwd'] . '@' . $item['address'] . ':' . $item['port']);
+                $return = ('trojan://' . $item['passwd'] . '@' . self::uriHost($item['address']) . ':' . $item['port']);
                 $return .= ('?peer=' . $item['host'] . '#' . rawurlencode($item['remark']));
                 break;
         }
@@ -988,91 +1026,35 @@ public static function getV2RayNURI(array $item)
 
     public static function getSSJSON(array $item)
     {
-        $return = null;
-        switch ($item['type']) {
-            case 'ss':
-                # 666
-                $return['remarks'] = $item['remark'];
-                $return['server'] = $item['address'];
-                $return['server_port'] = $item['port'];
-                $return['method'] = $item['method'];
-                $return['password'] = $item['passwd'];
-                if ($item['obfs'] != 'plain') {
-                    $plugin_options = '';
-                    switch ($item['obfs']) {
-                        case 'simple_obfs_http':
-                            $return['plugin'] = 'simple-obfs';
-                            $plugin_options .= 'obfs=http;obfs-host=' . $item['obfs_param'];
-                            break;
-                        case 'simple_obfs_tls':
-                            $return['plugin'] = 'simple-obfs';
-                            $plugin_options .= 'obfs=tls;obfs-host=' . $item['obfs_param'];
-                            break;
-                        case 'v2ray':
-                            $return['plugin'] = 'v2ray';
-                            if ($item['net'] == 'ws') {
-                                $plugin_options .= 'mode=ws';
-                            }
-                            if ($item['tls'] == 'tls') {
-                                $plugin_options .= ';security=tls';
-                            } else {
-                                $plugin_options .= ';security=none';
-                            }
-                            $plugin_options .= ';path=' . $item['path'];
-                            if ($item['host'] != '') {
-                                $plugin_options .= ';host=' . $item['host'];
-                            } else {
-                                $plugin_options .= ';host=' . $item['address'];
-                            }
-                            break;
-                    }
-                    $return['plugin_opts'] = $plugin_options;
-                }
-                break;
+        $item = self::normalizeItem($item);
+        if ($item['type'] !== 'ss') return null;
+        $out = ['remarks' => $item['remark'], 'server' => $item['address'],
+            'server_port' => $item['port'], 'method' => $item['method'], 'password' => $item['passwd']];
+        $proxy = self::getSingBoxURI($item);
+        if (isset($proxy['plugin'])) {
+            $out['plugin'] = $proxy['plugin'];
+            $out['plugin_opts'] = $proxy['plugin_opts'];
         }
-        return $return;
+        return $out;
     }
 
-public static function getTrojanURI(array $item)
-{
-    $return = null;
-    switch ($item['type']) {
-        
-        case 'trojan':
-            $query = [];
-            
-            if (!empty($item['servicename'])) {
-                $query['serviceName'] = $item['servicename'];
-            } elseif (!empty($item['serviceName'])) {
-                // ����Ѿ��� serviceName��ֱ��ʹ����
-                $query['serviceName'] = $item['serviceName'];
-            }            
-            // ����ڵ��ַ�� host���� host ��䵽 sni
-            if (!empty($item['host'])) {
-                $query['sni'] = $item['host'];
-            }
-            
-            // ������ѯ����
-            if (!empty($item['net'])) $query['type'] = $item['net'];
-            if (!empty($item['security'])) $query['security'] = $item['security'];
-            if (!empty($item['path'])) $query['path'] = $item['path'];
-            if (!empty($item['flow'])) $query['flow'] = $item['flow'];
-            
-            // ���ɲ�ѯ�ַ���
-            $q = http_build_query($query);
-            
-            // �������յ�URI
-            $return = 'trojan://' . $item['passwd'] . '@' . $item['address'] . ':' . $item['port'] . ($q ? ('?' . $q) : '') . '#' . rawurlencode($item['remark']);
-            break;
+
+    public static function getTrojanURI(array $item)
+    {
+        return $item['type'] === 'trojan' ? self::getV2RayNURI($item) : null;
     }
-    return $return;
-}
+
+
     public static function getAnXrayURI(array $item)
     {
+        $item = self::normalizeItem($item);
+        if (in_array($item['type'], ['vless', 'trojan', 'hysteria2', 'tuic', 'anytls'], true)) {
+            return self::getV2RayNURI($item);
+        }
         $return = null;
         switch ($item['type']) {
             case 'ss':
-                $personal_info = $item['method'] . ':' . $item['passwd'] . '@' . $item['address'] . ':' . $item['port'];
+                $personal_info = $item['method'] . ':' . $item['passwd'] . '@' . self::uriHost($item['address']) . ':' . $item['port'];
                 $return = 'ss://' . Tools::base64_url_encode($personal_info);
                 $return .= '#' . rawurlencode($item['remark']);
                 break;
@@ -1085,6 +1067,10 @@ public static function getTrojanURI(array $item)
                 return 'ssr://' . Tools::base64_url_encode($return);
                 break;
             case 'vmess':
+                if ($item['vtype'] === 'vless://') {
+                    $item['type'] = 'vless';
+                    return self::getV2RayNURI($item);
+                }
                 $return = $item['vtype'] . $item['id'] . "@" . $item['add'] . ":" . $item['port'] . "?encryption=none";
                 $return .= "&type=" . $item['net'];
                 $return .= "&security=" . $item['tls'];
@@ -1102,7 +1088,7 @@ public static function getTrojanURI(array $item)
                 if ($item['remark'] != "") $return = $return . "#" . rawurlencode($item['remark']);
                 break;
             case 'trojan':
-                $return = ('trojan://' . $item['passwd'] . '@' . $item['address'] . ':' . $item['port']);
+                $return = ('trojan://' . $item['passwd'] . '@' . self::uriHost($item['address']) . ':' . $item['port']);
                 $return .= ('?peer=' . $item['host'] . '&sni=' . $item['host']);
                 if ($item['tls'] == "xtls") {
                     $return .= ("&security=" . $item['tls'] . "&flow=" . $item['flow']);
@@ -1115,143 +1101,169 @@ public static function getTrojanURI(array $item)
 
     public static function getSingBoxURI(array $item)
     {
-        $return = null;
-        switch ($item['type']) {
-            case 'ss':
-                $password = $item['passwd'];
-                if (in_array($item['method'], [
-                    '2022-blake3-aes-128-gcm','2022-blake3-aes-256-gcm','2022-blake3-chacha20-poly1305'
-                ])){
-                    if ($item['method'] === '2022-blake3-aes-128-gcm'){
-                        $serverKey = base64_encode(substr(md5($item['id']), 0, 16));
-                        $userKey = base64_encode(substr($item['passwd'], 0, 16));
-                    } else {
-                        $serverKey = base64_encode(substr(md5($item['id']), 0, 32));
-                        $userKey = base64_encode(substr($item['passwd'], 0, 32));
-                    }
-                    $password = "{$serverKey}:{$userKey}";
-                }
-                $return['tag'] = $item['remark'];
-                $return['type'] = 'shadowsocks';
-                $return['server'] = $item['add'];
-                $return['server_port'] = $item['port'];
-                $return['method'] = $item['method'];
-                $return['password'] = $password;
-                break;
-            case 'vmess':
-                $return['tag'] = $item['remark'];
-                $return['type'] = 'vmess';
-                $return['server'] = $item['add'];
-                $return['server_port'] = $item['port'];
-                $return['uuid'] = $item['id'];
-                $return['security'] = 'auto';
-                $return['alter_id'] = 0;
-                $return['transport']= [];
-                if ($item['tls'] == 'tls') {
-                    $tlsConfig = [];
-                    $tlsConfig['enabled'] = true;
-                    $tlsConfig['insecure'] = $item['verify_cert'] ? false : true;
-                    $tlsConfig['server_name'] = ($item['host'] != '' ? $item['host'] : $item['add']);
-                    $return['tls'] = $tlsConfig;
-                }
-                if ($item['net'] == 'tcp' && $item['path']){
-                    $return['transport']['type'] ='http';
-                    $return['transport']['path'] = $item['path'];
-                    $return['transport']['host'] = ($item['host'] != '' ? $item['host'] : $item['add']);
-                }
-                if ($item['net'] === 'ws' && $item['path']) {
-                    $return['transport']['type'] ='ws';
-                    $return['transport']['max_early_data'] = 2048;
-                    $return['transport']['path'] = $item['path'];
-                    $return['transport']['headers'] = ['Host' => [($item['host'] != '' ? $item['host'] : $item['add'])]];
-                    $return['transport']['early_data_header_name'] = 'Sec-WebSocket-Protocol';
-                }
-                if ($item['net'] === 'grpc') {
-                    $return['transport']['type'] ='grpc';
-                    $return['transport']['service_name'] = ($item['host'] != '' ? $item['host'] : $item['add']);
-                }
-                break;
-            case 'trojan':
-                $return = [
-                    'tag' => $item['remark'],
-                    'type' => 'trojan',
-                    'server' => $item['address'],
-                    'server_port' => $item['port'],
-                    'password' => $item['passwd']
-                ];
-                if (in_array($item['net'], ["grpc", "ws"])) {
-                    $return['network'] = $item['net'];
-            case 'hysteria2':
-                $return = [
-                    'tag' => $item['remark'],
-                    'type' => 'hysteria2',
-                    'server' => $item['address'],
-                    'server_port' => $item['port'],
-                    'password' => $item['passwd'],
-                    'up_mbps' => $item['up_mbps'],
-                    'down_mbps' => $item['down_mbps'],
-                    'tls' => [
-                        'enabled' => true,
-                        'server_name' => $item['sni'],
-                        'insecure' => $item['insecure']
-                    ]
-                ];
-                if (!empty($item['obfs'])) {
-                    $return['obfs'] = [
-                        'type' => $item['obfs'],
-                        'password' => $item['obfs_password']
-                    ];
-                }
-                break;
-            case 'tuic':
-                $return = [
-                    'tag' => $item['remark'],
-                    'type' => 'tuic',
-                    'server' => $item['address'],
-                    'server_port' => $item['port'],
-                    'uuid' => $item['id'],
-                    'password' => $item['passwd'],
-                    'congestion_control' => $item['congestion_control'],
-                    'udp_relay_mode' => $item['udp_relay_mode'],
-                    'zero_rtt_handshake' => $item['zero_rtt_handshake'],
-                    'tls' => [
-                        'enabled' => true,
-                        'server_name' => $item['sni'],
-                        'insecure' => $item['insecure'],
-                        'alpn' => $item['alpn']
-                    ]
-                ];
-                break;
-            case 'anytls':
-                $return = [
-                    'tag' => $item['remark'],
-                    'type' => 'anytls',
-                    'server' => $item['address'],
-                    'server_port' => $item['port'],
-                    'password' => $item['passwd'],
-                    'tls' => [
-                        'enabled' => true,
-                        'server_name' => $item['sni'],
-                        'insecure' => $item['insecure'],
-                        'alpn' => $item['alpn']
-                    ]
-                ];
-                break;
-                    // grpc閰嶇疆
-                    if($item['net'] === "grpc") {
-                        $return['transport']['service_name'] = ($item['host'] != '' ? $item['host'] : $item['add']);
-                    }
-                    // ws閰嶇疆
-                    if($item['net'] === "ws") {
-                        $return['transport']['max_early_data'] = 2048;
-                        $return['transport']['path'] = $item['path'];
-                        $return['transport']['headers'] = ['Host' => [($item['host'] != '' ? $item['host'] : $item['add'])]];
-                        $return['transport']['early_data_header_name'] = 'Sec-WebSocket-Protocol';
-                    }
-                }
-                break;
+        $item = self::normalizeItem($item);
+        $type = $item['type'];
+        if (!in_array($type, ['ss', 'vmess', 'vless', 'trojan', 'hysteria2', 'tuic', 'anytls'], true)) return null;
+        if (in_array($type, ['vmess', 'vless', 'trojan'], true)) {
+            // sing-box has no XHTTP or VLESS Encryption implementation.
+            if (!in_array($item['net'], ['tcp', 'ws', 'grpc', 'http', 'h2', 'httpupgrade', 'quic'], true)) return null;
+            if ($type === 'vless' && !empty($item['encryption']) && $item['encryption'] !== 'none') return null;
+            if ($item['tls'] === 'xtls') return null;
+            if ($item['net'] === 'tcp' && !in_array($item['headerType'], ['', 'none', 'http'], true)) return null;
         }
-
-        return $return;
+        $out = ['tag' => $item['remark'], 'type' => $type === 'ss' ? 'shadowsocks' : $type,
+            'server' => $item['address'], 'server_port' => $item['port']];
+        if ($type === 'ss') {
+            $out['method'] = $item['method'];
+            $out['password'] = $item['passwd'];
+            if (in_array($item['obfs'], ['simple_obfs_http', 'simple_obfs_tls'], true)) {
+                $out['plugin'] = 'obfs-local';
+                $out['plugin_opts'] = 'obfs=' . ($item['obfs'] === 'simple_obfs_http' ? 'http' : 'tls')
+                    . ';obfs-host=' . ($item['obfs_param'] ?: 'windowsupdate.windows.com');
+            } elseif ($item['obfs'] === 'v2ray') {
+                $out['plugin'] = 'v2ray-plugin';
+                $out['plugin_opts'] = 'mode=websocket;host=' . $item['host'] . ';path=' . $item['path']
+                    . ($item['tls'] === 'tls' ? ';tls' : '');
+            }
+            return $out;
+        }
+        if (in_array($type, ['vmess', 'vless', 'tuic'], true)) $out['uuid'] = $item['id'];
+        if (in_array($type, ['trojan', 'hysteria2', 'tuic', 'anytls'], true)) $out['password'] = $item['passwd'];
+        if ($type === 'vmess') {
+            $out['security'] = $item['cipher'] ?? 'auto';
+            $out['alter_id'] = (int) $item['aid'];
+        }
+        if ($type === 'vless' && $item['flow'] !== '') $out['flow'] = $item['flow'];
+        if ($type === 'hysteria2') {
+            foreach (['up_mbps', 'down_mbps'] as $key) {
+                if (!empty($item[$key])) $out[$key] = (int) $item[$key];
+            }
+            if (!empty($item['obfs'])) $out['obfs'] = ['type' => $item['obfs'], 'password' => $item['obfs_password']];
+        }
+        if ($type === 'tuic') {
+            $out['congestion_control'] = $item['congestion_control'];
+            $out['udp_relay_mode'] = $item['udp_relay_mode'];
+            $out['zero_rtt_handshake'] = (bool) $item['zero_rtt_handshake'];
+        }
+        if ($item['tls'] === 'tls' || in_array($type, ['trojan', 'hysteria2', 'tuic', 'anytls'], true)) {
+            $out['tls'] = ['enabled' => true, 'server_name' => $item['sni'], 'insecure' => $item['insecure']];
+            if (!empty($item['alpn'])) $out['tls']['alpn'] = $item['alpn'];
+            if (in_array($type, ['vmess', 'vless', 'trojan'], true)) {
+                $out['tls']['utls'] = ['enabled' => true, 'fingerprint' => $item['fp']];
+            }
+            if ($item['security'] === 'reality') {
+                $out['tls']['reality'] = ['enabled' => true, 'public_key' => $item['publicKey'], 'short_id' => $item['shortId']];
+            }
+            if (!empty($item['ech'])) {
+                $options = self::clashEchOptions($item['ech']);
+                if (!$options) return null;
+                // Without inline key material, sing-box queries DNS for the server name.
+                $out['tls']['ech'] = ['enabled' => true];
+                if (isset($options['config'])) {
+                    $pem = "-----BEGIN ECH CONFIGS-----\n" . chunk_split($options['config'], 64, "\n")
+                        . "-----END ECH CONFIGS-----\n";
+                    $out['tls']['ech']['config'] = [$pem];
+                }
+            }
+        }
+        if (in_array($type, ['vmess', 'vless', 'trojan'], true)) {
+            if ($item['net'] === 'ws') {
+                $out['transport'] = ['type' => 'ws', 'path' => $item['path'] ?: '/',
+                    'headers' => ['Host' => $item['host'] ?: $item['address']]];
+            } elseif ($item['net'] === 'grpc') {
+                $out['transport'] = ['type' => 'grpc', 'service_name' => $item['servicename']];
+            } elseif (in_array($item['net'], ['http', 'h2'], true)
+                || ($item['net'] === 'tcp' && $item['headerType'] === 'http')) {
+                $out['transport'] = ['type' => 'http', 'host' => [$item['host'] ?: $item['address']], 'path' => $item['path'] ?: '/'];
+            } elseif ($item['net'] === 'httpupgrade') {
+                $out['transport'] = ['type' => 'httpupgrade', 'host' => $item['host'] ?: $item['address'], 'path' => $item['path'] ?: '/'];
+            } elseif ($item['net'] === 'quic') {
+                $out['transport'] = ['type' => 'quic'];
+            }
+        }
+        return $out;
     }
+
+
+
+    private static function finishClash(array $item, $out, bool $meta)
+    {
+        if ($out === null) return null;
+        $type = $item['type'];
+        if ($type === 'ss') $out['password'] = $item['passwd'];
+        if (in_array($type, ['vmess', 'vless', 'trojan'], true)) {
+            if ($item['tls'] === 'xtls') return null;
+            $networks = $type === 'vless' && $meta ? ['tcp', 'ws', 'grpc', 'http', 'h2', 'xhttp', 'httpupgrade'] : ['tcp', 'ws', 'grpc', 'http', 'h2'];
+            if (!in_array($item['net'], $networks, true)) return null;
+            if ($item['tls'] === 'tls' || $type === 'trojan') {
+                if ($type !== 'trojan') $out['tls'] = true;
+                $out[$type === 'trojan' ? 'sni' : 'servername'] = $item['sni'];
+                $out['skip-cert-verify'] = $item['insecure'];
+                if (!empty($item['alpn'])) $out['alpn'] = $item['alpn'];
+                if ($meta) $out['client-fingerprint'] = $item['fp'];
+            }
+            if ($item['net'] === 'ws' || $item['net'] === 'httpupgrade') {
+                $out['network'] = 'ws';
+                $out['ws-opts'] = ['path' => $item['path'] ?: '/', 'headers' => ['Host' => $item['host'] ?: $item['address']]];
+                if ($item['net'] === 'httpupgrade') $out['ws-opts']['v2ray-http-upgrade'] = true;
+            } elseif ($item['net'] === 'grpc') {
+                $out['network'] = 'grpc';
+                $out['grpc-opts'] = ['grpc-service-name' => $item['servicename']];
+            } elseif (in_array($item['net'], ['http', 'h2'], true)) {
+                $out['network'] = 'h2';
+                $out['h2-opts'] = ['path' => $item['path'] ?: '/', 'host' => [$item['host'] ?: $item['address']]];
+            } elseif ($item['net'] === 'tcp' && $item['headerType'] === 'http') {
+                $out['network'] = 'http';
+                $out['http-opts'] = ['path' => [$item['path'] ?: '/'], 'headers' => ['Host' => [$item['host'] ?: $item['address']]]];
+            }
+        }
+        if ($type === 'tuic') {
+            $out['udp-relay-mode'] = $item['udp_relay_mode'];
+            $out['reduce-rtt'] = (bool) $item['zero_rtt_handshake'];
+        }
+        unset($out['ech']);
+        if ($meta && !empty($item['ech'])) {
+            $ech = self::clashEchOptions($item['ech']);
+            if ($ech === null) {
+                error_log('SSPanel subscription: omitted node with invalid ECH configuration; check its ech parameter.');
+                return null;
+            }
+            $out['ech-opts'] = $ech;
+        }
+        return $out;
+    }
+
+    private static function clashEchOptions(string $value): ?array
+    {
+        $value = trim($value);
+        // Xray DNS lookup syntax is a resolver instruction, not a Base64 config.
+        if (preg_match('~^(?:([^+\s]+)\+)?(?:https?|h2c|udp|tcp|tls|quic)://[^\s]+$~i', $value, $match)) {
+            $out = ['enable' => true];
+            if (!empty($match[1])) {
+                if (filter_var($match[1], FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false) return null;
+                $out['query-server-name'] = $match[1];
+            }
+            // Mihomo resolves HTTPS records using its own DNS configuration.
+            return $out;
+        }
+        if (strpos($value, '-----BEGIN ECH CONFIGS-----') === 0) {
+            $value = str_replace(['-----BEGIN ECH CONFIGS-----', '-----END ECH CONFIGS-----'], '', $value);
+        }
+        $value = preg_replace('/\s+/', '', $value);
+        $value = strtr($value, '-_', '+/');
+        if (!preg_match('~^[A-Za-z0-9+/]+={0,2}$~D', $value) || strlen(rtrim($value, '=')) % 4 === 1) return null;
+        $raw = base64_decode($value, true);
+        if ($raw === false || strlen($raw) < 6) return null;
+        $length = unpack('n', substr($raw, 0, 2))[1];
+        if ($length !== strlen($raw) - 2) return null;
+        $offset = 2;
+        while ($offset < strlen($raw)) {
+            if ($offset + 4 > strlen($raw)) return null;
+            $size = unpack('n', substr($raw, $offset + 2, 2))[1];
+            if ($size === 0 || $offset + 4 + $size > strlen($raw)) return null;
+            $offset += 4 + $size;
+        }
+        return ['enable' => true, 'config' => base64_encode($raw)];
+    }
+
 }

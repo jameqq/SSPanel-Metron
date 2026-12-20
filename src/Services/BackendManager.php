@@ -1,0 +1,250 @@
+<?php
+namespace App\Services;
+
+final class BackendManager
+{
+    private $db;
+    private $key;
+    public function __construct($db, $key)
+    {
+        $this->db=$db;
+        $this->key=$key;
+    }
+    public static function open()
+    {
+        return new self((new \App\Models\Node)->getConnection(), file_get_contents(__DIR__.'/../../storage/manager/secret'));
+    }
+    public function check($ok, $msg='请求未通过验证')
+    {
+        if (!$ok) throw new \DomainException($msg);
+    }
+    public function rows($sql,$args=[])
+    {
+        return $this->db->select($sql,$args);
+    }
+    private function one($sql,$args=[])
+    {
+        return $this->rows($sql,$args)[0]??null;
+    }
+    public function run($sql,$args=[])
+    {
+        return $this->db->affectingStatement($sql,$args);
+    }
+    private function add($table,$row)
+    {
+        return (int)$this->db->table('bm_'.$table)->insertGetId($row);
+    }
+    public function audit($actor,$action,$subject)
+    {
+        $this->add('audit',compact('actor','action','subject')+['stamp'=>time()]);
+    }
+    public function csrf($user)
+    {
+        return hash_hmac('sha256','admin:'.$user->id.':'.$user->pass.':'.intdiv(time(),1800),$this->key);
+    }
+    public function dashboard()
+    {
+        return [
+            'time'=>time(),
+            'hosts'=>$this->rows('SELECT id,name,region,expires,seen,revoked,info,writable FROM bm_host ORDER BY id DESC'),
+            'instances'=>$this->rows('SELECT i.* FROM bm_instance i JOIN bm_host h ON h.id=i.host AND h.seen=i.seen WHERE h.revoked=0'),
+            'releases'=>$this->rows('SELECT * FROM bm_release ORDER BY id DESC'),
+            'jobs'=>$this->rows('SELECT j.*,b.state batch_state,b.action,b.target,b.ready,h.name,i.ref FROM bm_job j JOIN bm_batch b ON b.id=j.batch JOIN bm_instance i ON i.id=j.instance JOIN bm_host h ON h.id=i.host ORDER BY j.id DESC LIMIT 500'),
+            'audit'=>$this->rows('SELECT * FROM bm_audit ORDER BY id DESC LIMIT 150'),
+            'schedules'=>$this->rows('SELECT * FROM bm_schedule ORDER BY id DESC LIMIT 100')
+        ];
+    }
+    public function command($actor,$p)
+    {
+        return $this->db->transaction(function()use($actor,$p){
+            $op=$p['op']??'';
+            $id=(int)($p['id']??0);
+            $out=[];
+            switch($op){
+                case 'bind':
+                    $name=trim($p['name']??'');
+                    $region=trim($p['region']??'');
+                    $this->check($name!=='' && strlen($name)<=80 && strlen($region)<=48);
+                    $code=bin2hex(random_bytes(24));
+                    $id=$this->add('host',compact('name','region')+['token'=>hash('sha256',$code),'expires'=>time()+900]);
+                    $out['code']=$id.'.'.$code.'.'.bin2hex(sodium_crypto_sign_publickey_from_secretkey($this->key));
+                    break;
+                case 'revoke':
+                    $this->check($this->run('UPDATE bm_host SET revoked=1,token=NULL WHERE id=? AND revoked=0',[$id]));
+                    $this->run("UPDATE bm_batch b JOIN bm_job j ON j.batch=b.id JOIN bm_instance i ON i.id=j.instance SET b.state='paused' WHERE i.host=? AND b.state='active'",[$id]);
+                    break;
+                case 'release':
+                    $row=[];
+                    foreach(['version','arch','channel','kind','source','digest'] as $k)$row[$k]=trim($p[$k]??'');
+                    $this->check(in_array($row['channel'],['Stable','Beta','Custom','Legacy'],true)
+                        && in_array($row['arch'],['amd64','arm64'],true)
+                        && preg_match('/^[a-zA-Z0-9_.+-]{1,64}$/D',$row['version'])
+                        && preg_match('/^[a-f0-9]{64}$/D',$row['digest']) && strlen($row['source'])<=500);
+                    $shell=$row['kind']==='shell' && preg_match('~^https://github\.com/[\w.-]+/[\w.-]+/releases/download/[\w.+-]+/[\w.+-]+\.zip$~D',$row['source']);
+                    $docker=$row['kind']==='docker' && preg_match('~^[a-z0-9.-]+(?:\:[0-9]+)?/[\w./-]+:[\w.-]+$~D',$row['source']);
+                    $this->check($shell || $docker,'需要固定标签的完整镜像地址或 GitHub Release ZIP 地址');
+                    $id=$this->add('release',$row+['created'=>time()]);
+                    break;
+                case 'restart':case 'upgrade':case 'backup':case 'rollback':
+                    $id=$this->queue($actor,$op,$p);
+                    break;
+                case 'schedule':
+                    $ids=json_encode(array_values(array_unique(array_map('intval',$p['ids']))));
+                    $due=(int)$p['due'];
+                    $this->check($ids!=='[]' && $due>time()+30 && $due<time()+2592000 && $this->one("SELECT id FROM bm_release WHERE id=? AND channel='Stable'",[$id]),'定时升级仅允许未来30天内的稳定版');
+                    $id=$this->add('schedule',compact('ids','due')+['owner'=>$actor,'state'=>'pending','target'=>$id]);
+                    break;
+                case 'unschedule':
+                    $this->check($this->run("UPDATE bm_schedule SET state='cancelled' WHERE id=? AND state='pending'",[$id]));
+                    break;
+                case 'cancel':
+                    $this->check($this->run("UPDATE bm_batch SET state='cancelled' WHERE id=? AND state IN ('paused','active')",[$id]));
+                    $this->run("UPDATE bm_job SET state='cancelled' WHERE batch=? AND state='pending'",[$id]);
+                    break;
+                default:throw new \DomainException('未知操作');
+            }
+            $this->audit($actor,$op,$id);
+            return $out+['id'=>$id];
+        });
+    }
+    private function queue($owner,$action,$p)
+    {
+        $request_id=$p['request']??'';
+        $this->check(preg_match('/^[0-9a-f]{32}$/D',$request_id));
+        $existing=$this->one('SELECT id FROM bm_batch WHERE request_id=?',[$request_id]);
+        if ($existing)return $existing->id;
+        $ids=array_unique(array_map('intval',$p['ids']??[]));
+        $this->check(count($ids)>0 && count($ids)<=1000 && ($action!=='rollback'||count($ids)===1));
+        $target=$action==='upgrade'?(int)$p['id']:0;
+        $release=$this->one('SELECT * FROM bm_release WHERE id=?',[$target]);
+        $now=time();
+        $batch=$this->add('batch',compact('owner','action','target','request_id')+['created'=>$now,'ready'=>$now,'state'=>'active']);
+        foreach($ids as $instance){
+            $i=$this->one('SELECT i.*,h.writable,h.info FROM bm_instance i JOIN bm_host h ON h.id=i.host AND h.revoked=0 AND i.seen=h.seen WHERE i.id=? AND h.seen>? FOR UPDATE',[$instance,$now-90]);
+            $this->check($i && $i->writable && $i->safe,'实例离线、已变更或仅监控');
+            $this->check(!$this->one("SELECT j.id FROM bm_job j JOIN bm_instance i ON i.id=j.instance WHERE i.host=? AND j.state IN ('running','pending','unknown') AND j.batch<>? FOR UPDATE",[$i->host,$batch]),'该 VPS 已有未完成的任务');
+            $this->check($action!=='upgrade'||($release && $release->kind===$i->kind && $release->arch===json_decode($i->info)->arch),'版本与实例架构或部署方式不符');
+            $restore_id=$action==='rollback'?(int)$p['id']:0;
+            if ($action==='rollback')$this->check($this->one('SELECT id FROM bm_job WHERE instance=? AND snapshot_id=? AND snapshot_id>0',[$instance,$restore_id]));
+            $this->check(!$this->conflict($i),'节点归属重复或未确认');
+            $this->add('job',compact('batch','instance','restore_id')+['expected'=>$i->nodes,'state'=>'pending','updated'=>$now]);
+        }
+        return $batch;
+    }
+    private function conflict($i)
+    {
+        $ids=json_decode($i->nodes,true);
+        if (!$ids)return true;
+        $count=$this->one('SELECT COUNT(*) n FROM ss_node WHERE id IN ('.implode(',',array_map('intval',$ids)).') AND COALESCE(parent_node_id,0)=0');
+        if ((int)$count->n!==count($ids))return true;
+        foreach($this->rows('SELECT i.nodes FROM bm_instance i JOIN bm_host h ON h.id=i.host AND i.seen=h.seen WHERE i.id<>? AND h.revoked=0',[$i->id]) as $other)
+            if(array_intersect($ids,json_decode($other->nodes,true)))return true;
+        return false;
+    }
+
+    public function exchange($body,$sig)
+    {
+        $p=json_decode($body,true,20);
+        $this->check(strlen($body)<262144 && is_array($p) && abs(time()-(int)($p['time']??0))<=120 &&
+            preg_match('/^[a-f0-9]{128}$/D',$sig));
+        $id=(int)($p['id']??0);
+        $seq=(int)($p['seq']??0);
+        $h=$this->one('SELECT * FROM bm_host WHERE id=? AND revoked=0',[$id]);
+        $this->check($h && $seq>$h->seq);
+        $pub=$h->pub??($p['pub']??'');
+        $this->check(preg_match('/^[a-f0-9]{64}$/D',$pub) &&
+            sodium_crypto_sign_verify_detached(hex2bin($sig),"bm1\n".$body,hex2bin($pub)));
+        $out=$this->db->transaction(function()use($h,$p,$id,$seq,$pub){
+            $now=time();
+            if (!$h->pub){
+                $this->check($h->expires>=$now && hash_equals($h->token,hash('sha256',$p['code']??'')));
+                $this->check($this->run('UPDATE bm_host SET pub=?,token=NULL WHERE id=? AND pub IS NULL AND revoked=0',[$pub,$id]));
+                $this->audit(0,'registered',$id);
+            }
+            $this->check($this->run('UPDATE bm_host SET seq=? WHERE id=? AND pub=? AND seq<? AND revoked=0',[$seq,$id,$pub,$seq]));
+            $out=['id'=>$id,'seq'=>$seq,'expires'=>$now+90,'fast'=>$h->fast_until>$now];
+            if(isset($p['code']))return $out;
+            if(isset($p['report'])){
+                $r=$p['report'];
+                $job=$this->one('SELECT j.*,i.host FROM bm_job j JOIN bm_instance i ON i.id=j.instance WHERE j.id=? AND i.host=? FOR UPDATE',[(int)$r['job'],$id]);
+                $this->check($job);
+                if(in_array($job->state,['running','unknown'],true)){
+                    $state=$r['state'];
+                    $this->check(in_array($state,['running','ok','failed','rolled_back','rollback_failed'],true));
+                    $note=$r['detail']??'';
+                    $this->check(preg_match('/^[a-z_]{1,40}$/D',$note));
+                    $this->run('UPDATE bm_job SET state=?,detail=?,updated=?,snapshot_id=IF(?,id,snapshot_id) WHERE id=?',
+                        [$state,$note,$now,(int)!empty($r['backup']),$job->id]);
+                    if ($state!=='running'){
+                        $remaining=$this->one("SELECT id FROM bm_job WHERE batch=? AND state='pending' LIMIT 1",[$job->batch]);
+                        $next=$state!=='ok'?'paused':($remaining?'active':'complete');
+                        $this->run("UPDATE bm_batch SET state=?,ready=? WHERE id=? AND state='active'",[$next,$now+300,$job->batch]);
+                        $this->audit(0,$state,$job->id);
+                    }
+                    if($note==='verify'){
+                        $nodes=json_decode($job->expected,true);
+                        $beat=$this->one('SELECT MIN(node_heartbeat) beat,COUNT(*) n FROM ss_node WHERE id IN ('.implode(',',array_map('intval',$nodes)).')');
+                        $out['healthy']=(int)$beat->n===count($nodes) && $beat->beat>max((int)$job->issued,(int)($r['since']??0));
+                    }
+                }
+                $this->run('UPDATE bm_host SET seen=? WHERE id=?',[$now,$id]);
+                $this->run('UPDATE bm_instance SET seen=? WHERE host=? AND seen=?',[$now,$id,$h->seen]);
+                return $out;
+            }
+            $a=$p['info'];
+            $info=[];
+            foreach(['cpu','mem','disk','rx','tx','uptime'] as $field)$info[$field]=max(0,(int)($a[$field]??0));
+            foreach(['arch','agent','os'] as $field)$info[$field]=substr(preg_replace('/[^a-zA-Z0-9 ._+-]/','',$a[$field]??''),0,48);
+            $info=json_encode($info);
+            $write=(int)!empty($p['writable']);
+            $this->run('UPDATE bm_host SET info=?,seen=?,writable=? WHERE id=?',[$info,$now,$write,$id]);
+            $this->run('INSERT IGNORE INTO bm_metric(host,minute_at,sample) VALUES (?,?,?)',[$id,$now-$now%60,$info]);
+            $this->check(is_array($p['instances']) && count($p['instances'])<=128);
+            $this->run('UPDATE bm_instance SET seen=0 WHERE host=? AND seen=?',[$id,$now]);
+            foreach($p['instances'] as $i){
+                $this->check(preg_match('/^[a-zA-Z0-9_.@:-]{1,128}$/D',$i['ref']) && in_array($i['kind'],['shell','docker'],true));
+                $nodes=array_unique(array_filter(array_map('intval',$i['nodes']??[]),function($n){return $n>0;}));
+                sort($nodes);
+                $this->check(count($nodes)<=512);
+                $version=substr(preg_replace('/[^a-zA-Z0-9.+_-]/','',$i['version']),0,96);
+                $this->run('INSERT INTO bm_instance(host,ref,kind,version,safe,running,nodes,seen) VALUES(?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE safe=VALUES(safe),version=VALUES(version),running=VALUES(running),nodes=VALUES(nodes),seen=VALUES(seen)',
+                    [$id,$i['ref'],$i['kind'],$version,(int)!empty($i['safe']),(int)!empty($i['running']),json_encode($nodes),$now]);
+            }
+            if(!$write)return $out;
+            $job=$this->one("SELECT j.*,b.action,b.target FROM bm_job j JOIN bm_batch b ON b.id=j.batch JOIN bm_instance i ON i.id=j.instance
+                WHERE i.host=? AND b.state='active' AND b.ready<=? AND j.state='pending'
+                ORDER BY j.id LIMIT 1 FOR UPDATE",[$id,$now]);
+            if(!$job)return $out;
+            if($this->one("SELECT id FROM bm_job WHERE batch=? AND id<? AND state<>'ok' LIMIT 1",[$job->batch,$job->id]))return $out;
+            if($this->one("SELECT j.id FROM bm_job j JOIN bm_instance i ON i.id=j.instance WHERE i.host=? AND j.state IN ('running','unknown') LIMIT 1",[$id]))return $out;
+            $i=$this->one('SELECT * FROM bm_instance WHERE id=?',[$job->instance]);
+            if(!$i->safe || (int)$i->seen!==$now || $job->expected!==$i->nodes || $this->conflict($i)){
+                $this->run("UPDATE bm_batch SET state='paused' WHERE id=?",[$job->batch]);
+                $this->audit(0,'inventory_changed',$job->id);
+                return $out;
+            }
+            $this->run("UPDATE bm_job SET state='running',issued=?,updated=? WHERE id=?",[$now,$now,$job->id]);
+            $out['job']=['id'=>(int)$job->id,'action'=>$job->action,'ref'=>$i->ref,'nodes'=>json_decode($i->nodes),'restore'=>(int)$job->restore_id,
+                'release'=>$this->one('SELECT kind,arch,source,digest,version FROM bm_release WHERE id=?',[$job->target])];
+            return $out;
+        });
+        $data=json_encode($out,JSON_UNESCAPED_SLASHES);
+        return ['data'=>base64_encode($data),'sig'=>bin2hex(sodium_crypto_sign_detached("reply1\n".$data,$this->key))];
+    }
+    public function tick()
+    {
+        $now=time();
+        foreach($this->rows("SELECT * FROM bm_schedule WHERE state='pending' AND due<=?",[$now]) as $s){
+            $state='failed';
+            try{
+                $this->check($now-$s->due<600 && $this->one('SELECT id FROM user WHERE id=? AND is_admin=1',[$s->owner]));
+                $this->command($s->owner,['op'=>'upgrade','request'=>md5('schedule'.$s->id),'ids'=>json_decode($s->ids,true),'id'=>$s->target]);
+                $state='submitted';
+            }catch(\Throwable $e){ $this->audit(0,'schedule_failed',$s->id); }
+            $this->run('UPDATE bm_schedule SET state=? WHERE id=?',[$state,$s->id]);
+        }
+        $this->run("UPDATE bm_job j JOIN bm_batch b ON b.id=j.batch SET j.state='unknown',b.state='paused' WHERE j.state='running' AND j.updated<?",[$now-240]);
+        $this->run("UPDATE bm_batch b JOIN bm_job j ON b.id=j.batch JOIN bm_instance i ON j.instance=i.id JOIN bm_host h ON i.host=h.id SET b.state='paused' WHERE b.state='active' AND j.state='pending' AND (h.seen<? OR b.created<?)",[$now-120,$now-86400]);
+        $this->run('DELETE FROM bm_metric WHERE minute_at<? LIMIT 5000',[$now-604800]);
+    }
+}

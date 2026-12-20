@@ -18,6 +18,26 @@ use Ozdemir\Datatables\Datatables;
  */
 class AdminController extends UserController
 {
+    public function review($request, $response, $args)
+    {
+        if (!$this->user->isAdmin()) return $response->withStatus(403);
+        $response=$response->withHeader('Cache-Control','private, no-store');
+        $db=$this->user->getConnection();
+        if (!isset($args['id'])) {
+            $row=$db->table('ops_kv')->where('name','overview')->first();
+            return $response->withJson(['at'=>$row->stamp??0,'report'=>json_decode($row->payload??'{}')]);
+        }
+        $id=(int)$args['id'];
+        $logs=$db->select('SELECT node_id,u,d,rate,bill_up+bill_down billed,charged,log_time,sample_start,
+            received_at,HEX(batch_ref) batch FROM user_traffic_log WHERE user_id=? ORDER BY log_time DESC LIMIT 100',[$id]);
+        $resets=$db->table('ops_reset')->where('user_id',$id)->orderBy('period','desc')->limit(8)->get(['period','reason','previous_used','quota']);
+        $events=$db->table('ops_event')->where('user_id',$id)->orderBy('event_at','desc')->limit(20)->get(['event_at','action','details']);
+        $plans=$db->table('bought')->where('userid',$id)->orderBy('datetime','desc')->limit(8)->get(['datetime','shopid']);
+        $sync=$db->table('ops_target')->where('user_id',$id)->where('changed','>',time()-86400)->orderBy('confirmed')->limit(100)->get(['node_id','changed','confirmed']);
+        $subs=$db->table('user_subscribe_log')->where('user_id',$id)->orderBy('request_time','desc')->limit(5)->get(['request_time','subscribe_type']);
+        return $response->withJson(compact('logs','resets','events','plans','sync','subs'));
+    }
+
     public function index($request, $response, $args)
     {
         $sts = new Analytics();
@@ -242,7 +262,7 @@ class AdminController extends UserController
     public function ajax_trafficLog($request, $response, $args)
     {
         $datatables = new Datatables(new DatatablesHelper());
-        $datatables->query('Select log.id,log.user_id,user.user_name,node.name as node_name,log.rate,(log.u + log.d) as origin_traffic,log.traffic,log.log_time from user_traffic_log as log,user,ss_node as node WHERE log.user_id = user.id AND log.node_id = node.id');
+        $datatables->query('Select log.id,log.user_id,user.user_name,COALESCE(node.name, CONCAT("已删除节点 #", log.node_id)) as node_name,log.rate,(log.u + log.d) as origin_traffic,log.traffic,log.log_time from user_traffic_log as log LEFT JOIN user ON log.user_id = user.id LEFT JOIN ss_node as node ON log.node_id = node.id');
 
         $datatables->edit('log_time', static function ($data) {
             return date('Y-m-d H:i:s', $data['log_time']);
@@ -376,11 +396,62 @@ class AdminController extends UserController
         return $response->getBody()->write(json_encode($res));
     }
 
+    private function trafficRanking($field)
+    {
+        // Compute both raw rankings from the same 72-hour snapshot.
+        $cache = fopen(BASE_PATH . '/storage/traffic-ranking-72h.json', 'c+');
+        try {
+            if ($cache && flock($cache, LOCK_EX)) {
+                $saved = json_decode(stream_get_contents($cache));
+                if (isset($saved->time, $saved->{$field}) && $saved->time > time() - 300) {
+                    return $saved->{$field};
+                }
+            } else {
+                if ($cache) {
+                    fclose($cache);
+                }
+                $cache = false;
+            }
+            $now = time();
+            $totals = ['node_id' => [], 'user_id' => []];
+            $pairs = Manager::connection()->select(
+                'SELECT node_id, user_id, SUM(u + d) AS bytes FROM user_traffic_log FORCE INDEX (PRIMARY)
+                 WHERE log_time > ? AND log_time <= ? GROUP BY node_id, user_id', [$now - 259200, $now]
+            );
+            foreach ($pairs as $pair) {
+                foreach (['node_id', 'user_id'] as $key) {
+                    $id = $pair->{$key};
+                    $totals[$key][$id] = ($totals[$key][$id] ?? 0) + (int) $pair->bytes;
+                }
+            }
+            $result = ['time' => $now];
+            foreach ($totals as $key => $values) {
+                $ids = array_keys($values);
+                array_multisort($values, SORT_DESC, SORT_NUMERIC, $ids, SORT_ASC, SORT_NUMERIC);
+                $result[$key] = [];
+                foreach (array_slice($ids, 0, 10) as $i => $id) {
+                    $result[$key][] = (object) [$key => $id, 'sum_ud' => $values[$i]];
+                }
+            }
+            if ($cache) {
+                rewind($cache);
+                ftruncate($cache, 0);
+                fwrite($cache, json_encode($result));
+            }
+            return $result[$field];
+        } finally {
+            if ($cache) {
+                fclose($cache);
+            }
+        }
+    }
+
     public function getNodeTraffic($request, $response, $args)
     {
-        $logs = Manager::connection()->select('SELECT *,(SUM(u) + SUM(d)) as sum_ud FROM `user_traffic_log` GROUP BY node_id ORDER BY sum_ud DESC LIMIT 0,10');
-        foreach ($logs as &$log) {
-            $log->node_name = Node::query()->where('id', $log->node_id)->value('name');
+        $logs = $this->trafficRanking('node_id');
+        $names = array_column(Node::whereIn('id', array_column($logs, 'node_id'))->toBase()->get(['id', 'name']), 'name', 'id');
+        foreach ($logs as $log) {
+            $log->node_name = $names[$log->node_id] ?? ('已删除节点 #' . $log->node_id);
             $log->traffic = Tools::flowAutoShow($log->sum_ud);
         }
 
@@ -394,11 +465,12 @@ class AdminController extends UserController
 
     public function getUserTraffic($request, $response, $args)
     {
-        $logs = Manager::connection()->select('SELECT *,(SUM(u) + SUM(d)) as sum_ud FROM `user_traffic_log` GROUP BY user_id ORDER BY sum_ud DESC LIMIT 0,10');
-        foreach ($logs as &$log) {
-            $user = User::query()->where('id', $log->user_id)->first();
-            $log->user_name = $user->user_name;
-            $log->email = $user->email;
+        $logs = $this->trafficRanking('user_id');
+        $users = array_column(User::whereIn('id', array_column($logs, 'user_id'))->toBase()->get(['id', 'user_name', 'email']), null, 'id');
+        foreach ($logs as $log) {
+            $user = $users[$log->user_id] ?? null;
+            $log->user_name = $user->user_name ?? '';
+            $log->email = $user->email ?? '';
             $log->traffic = Tools::flowAutoShow($log->sum_ud);
         }
 

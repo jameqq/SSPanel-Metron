@@ -13,7 +13,30 @@
                 <div class="card">
                     <div class="card-main">
                         <div class="card-inner">
-                            <p>系统中所有节点的列表。</p>
+                            <details id="ops" class="card">
+<summary>节点健康与批量管理</summary>
+<div class="op-wrap">
+<div class="op-line"><strong id="op-summary">展开后加载</strong><button type="button" id="op-refresh">刷新</button><small>展开时每分钟刷新，在线状态来自主节点，TCP 仅检查入口端口。</small></div>
+<p id="op-alert" role="status"></p>
+<div class="op-line">
+<input type="search" id="op-q" aria-label="节点搜索" placeholder="名称或 #ID">
+<select id="op-region" aria-label="地区"><option value="">全部地区</option></select>
+<select id="op-sort" aria-label="协议"><option value="">全部协议</option></select>
+<select id="op-level" aria-label="等级"><option value="">全部等级</option></select>
+<select id="op-parent" aria-label="状态来源"><option value="">全部来源</option><option value="0">主节点</option><option value="entries">中转入口</option></select>
+<select id="op-state" aria-label="节点状态"><option value="">全部状态</option><option value="maint">维护中</option><option value="offline">离线</option><option value="online">在线</option><option value="high">负载 ≥ 80%</option><option value="duplicate">配置重复</option><option value="queue">上报异常</option><option value="waiting">账号待确认</option><option value="broken">父节点失效</option><option value="hidden">隐藏</option></select>
+<label><input id="op-group" type="checkbox"> 按主节点分组</label>
+</div>
+<div class="op-line">
+<button id="op-all" type="button">选中筛选结果</button><button id="op-none" type="button">清空</button><span id="op-count"></span>
+<select id="op-field" aria-label="批量操作"><option value="maintenance">维护标记</option><option value="type">显示状态</option><option value="traffic_rate">流量倍率</option><option value="node_class">等级</option><option value="parent_node_id">父节点</option></select>
+<span id="op-input"></span><button id="op-save" type="button" class="op-primary" disabled>应用到已选节点</button>
+</div>
+<div class="op-table"><table><thead><tr><th>选择</th><th>节点 / 配置</th><th>在线状态</th><th>人数</th><th>负载</th><th>状态来源</th><th>最近心跳</th><th>流量上报</th><th>关联 VPS / 部署 / 运行</th><th>后端版本</th><th>用户列表确认</th><th>待确认账号</th><th>待补报 / 隔离</th><th>等级 / 倍率</th><th>入口检测</th></tr></thead><tbody></tbody></table></div>
+</div></details>
+<link rel="stylesheet" href="/assets/node457/panel.css">
+<script defer src="/assets/node457/health.js?v=bm01"></script>
+
                             <p>显示表项:
                                 {include file='table/checkbox.tpl'}
                             </p>

@@ -1,0 +1,103 @@
+#admin-dashboard{--ink:#1b3049;--muted:#607187;--blue:#1f60c1;--green:#087c69;--line:#e6ecf3;--pad:20px;color:var(--ink);font-variant-numeric:tabular-nums}
+#admin-dashboard .ui-content-header{padding:76px 0 50px;margin-bottom:-34px}
+#admin-dashboard .content-heading{font-size:26px;line-height:34px;margin:0;font-weight:600;color:white}
+#admin-dashboard .content-inner{margin-top:0}
+#admin-dashboard .card,#ops-overview{background:#fff;border-radius:16px;box-shadow:0 4px 16px #1834570b;border:1px solid var(--line);overflow:hidden}
+#ops-overview{position:relative;padding:var(--pad);font-size:14px;line-height:1.5}
+#ops-overview [hidden]{display:none!important}
+#admin-dashboard h2,#admin-dashboard h3,#admin-dashboard h5{color:var(--ink);font-size:18px;font-weight:650;line-height:1.45;margin:0;letter-spacing:0}
+#admin-dashboard h3,#admin-dashboard h5{font-size:16px}
+#admin-dashboard dl,#admin-dashboard dt,#admin-dashboard dd{margin:0;padding:0;line-height:1.45;float:none;text-align:left;width:auto;overflow-wrap:anywhere}
+#admin-dashboard dt{font-size:13px;color:var(--muted);font-weight:400}
+#admin-dashboard dd{font-size:18px;font-weight:650;color:var(--ink)}
+#admin-dashboard dd small{margin-left:3px;font-weight:500;color:inherit;font-size:12px}
+.ov-head,#ov-refresh,#admin-dashboard .ov-group h3,.ov-track,#ov-audit{display:flex;align-items:center}
+.ov-head,.ov-group h3{justify-content:space-between;gap:8px}
+#ov-stamp,#ov-legacy,#ov-total{font-size:12px;font-weight:400;color:var(--muted)}
+#ov-stamp{margin-top:3px}
+#ov-refresh{justify-content:center;gap:5px;color:var(--blue);background:#edf4ff;font:inherit;line-height:1;cursor:pointer;min-height:40px;border:0;border-radius:10px;padding:0 14px;flex:none}
+#ov-refresh:hover{background:#dfedff}
+#ov-refresh:focus-visible{outline:2px solid var(--blue)}
+#ov-refresh:disabled{opacity:.55}
+#ov-audit{margin-top:16px;background:#eaf8f4;color:#066c58;gap:10px;border-radius:12px;padding:12px 15px;flex-wrap:wrap}
+#ov-audit.ov-issue{background:#fff3e5;color:#995108}
+#ov-audit strong{font-size:15px}
+#ov-mark{border-radius:50%;width:24px;height:24px;flex:none;display:grid;place-items:center;background:#10836d;color:white;font-size:15px;font-weight:700}
+.ov-issue #ov-mark{background:#b86106}
+#ov-window{font-size:12px}
+#ov-diff{margin-left:auto;font-size:13px;font-weight:550}
+#ov-alerts,#ov-stamp.ov-warning{color:#a54b0d}
+#ov-alerts{padding-left:18px;margin:12px 0 0}
+#ov-alerts li{font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.ov-groups{display:grid;gap:var(--pad);margin-top:var(--pad);grid-template-columns:repeat(3,minmax(0,1fr))}
+.ov-group{min-width:0}
+.ov-group+.ov-group{border-left:1px solid var(--line);padding-left:var(--pad)}
+#admin-dashboard .ov-group dl{display:grid;gap:8px;margin-top:12px}
+#admin-dashboard .ov-traffic>div,#admin-dashboard .ov-resources>div,.ov-business dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap}
+#admin-dashboard .ov-traffic dd{color:var(--blue)}
+#admin-dashboard .ov-traffic>div:last-child dd{color:var(--ink)}
+.ov-track{height:6px;margin-top:14px;background:#c6d0df;border-radius:6px;overflow:hidden}
+.ov-track i{height:100%}
+#ov-online-bar{background:#0da58b}
+#ov-offline-bar{background:#ef9e41}
+.ov-nodes{grid-template-columns:repeat(3,minmax(0,1fr))}
+#admin-dashboard #ov-online{color:var(--green)}
+#admin-dashboard #ov-offline{color:#ad5907}
+#ov-legacy:not(:empty){margin-top:8px}
+#admin-dashboard .ov-resources>div{padding:3px 0}
+#admin-dashboard .ov-resources dd{font-size:15px}
+#admin-dashboard .ov-subtitle{margin:22px 0 12px}
+#admin-dashboard .ui-card-wrap{margin:0}
+#admin-dashboard .ov-business{display:grid;gap:14px;margin:0 0 18px;grid-template-columns:repeat(4,minmax(0,1fr))}
+#admin-dashboard .ov-business:before,#admin-dashboard .ov-business:after{display:none}
+#admin-dashboard .ov-business>div{padding:0;width:auto;min-width:0}
+#admin-dashboard .ov-business .card{margin:0;height:100%;box-sizing:border-box}
+#admin-dashboard .card-inner{margin:var(--pad)}
+#admin-dashboard .ov-business dl{margin-top:10px}
+#admin-dashboard .ov-business dl>div{padding:5px 0}
+#admin-dashboard .ov-business dd{font-size:14px}
+#admin-dashboard .ov-business dl>div:first-child{border-bottom:1px solid var(--line);margin-bottom:3px;padding:0 0 8px}
+#admin-dashboard .ov-business dl>div:first-child dd{color:var(--blue);font-size:18px}
+#admin-dashboard .ov-scroll{overflow-x:auto}
+#admin-dashboard .ov-scroll th{min-width:64px;max-width:240px;font-size:13px;overflow-wrap:anywhere}
+#admin-dashboard .ov-scroll th:last-child{text-align:right}
+#admin-dashboard .ov-scroll th:nth-child(2){min-width:100px}
+#admin-dashboard .ov-scroll th:nth-child(3):not(:last-child){min-width:150px}
+#admin-dashboard .card-inner>.mdl-button{min-width:0;padding:0 12px;margin-top:10px}
+@media(max-width:959px){
+ #admin-dashboard{--pad:16px}
+ .ov-groups{grid-template-columns:minmax(0,1fr)}
+ .ov-group+.ov-group{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:var(--pad)}
+ .ov-traffic{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #admin-dashboard .ov-traffic>div{display:block}
+ #admin-dashboard .ov-traffic dd,#admin-dashboard .ov-nodes dd{margin-top:3px}
+ .ov-resources{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #admin-dashboard .ov-resources>div{display:block;border-radius:10px;background:#f4f7fb;padding:9px 12px}
+ #admin-dashboard .ov-resources dd{font-size:17px;margin-top:2px}
+ #admin-dashboard .ov-business{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+}
+@media(max-width:575px){
+ #admin-dashboard{--pad:15px}
+ #admin-dashboard .ui-content-header{padding-top:68px;padding-bottom:43px;margin-bottom:-30px}
+ #admin-dashboard .content-heading{font-size:23px;line-height:30px}
+ #admin-dashboard .container{padding-inline:13px}
+ #admin-dashboard .ov-business .card-inner{margin:12px}
+ #admin-dashboard .ov-business dt{font-size:12px}
+ #admin-dashboard .ov-business dd{font-size:13px}
+ #admin-dashboard .ov-business dl>div:first-child dd{font-size:16px}
+ #admin-dashboard .ov-business dl>div{padding:4px 0}
+ #admin-dashboard .ov-traffic dd{font-size:clamp(15px,4.5vw,19px)}
+ #admin-dashboard dd small{font-size:11px}
+ #ov-audit{gap:8px;padding:11px}
+ #ov-diff{font-size:12px}
+ #admin-dashboard .card-inner>.mdl-button{padding:0 9px}
+}
+@media(max-width:359px){
+ #admin-dashboard{--pad:12px}
+ #admin-dashboard .container{padding-inline:10px}
+ #admin-dashboard .ov-business .card-inner{margin:10px}
+ #admin-dashboard .ov-traffic dd{font-size:14px}
+ #ov-audit{padding:9px;gap:6px}
+ #ov-mark{width:19px;height:19px}
+ #ov-refresh{padding:0 10px}
+}

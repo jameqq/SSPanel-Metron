@@ -38,3 +38,7 @@ public/.user.ini
 resources/views/material/analytics.tpl
 
 test/tpl_files.txt
+
+# Local VPS manager identity and signed artifacts
+/storage/manager/
+/public/manager/

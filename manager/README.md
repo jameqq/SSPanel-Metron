@@ -1,0 +1,89 @@
+# Metron VPS 运维中心
+
+本分支以部署机器导出的面板提交 `8750751` 及该机器实际使用的源码为基础。适用于已经具有父节点与流量统计扩展的面板。分支不包含生产环境参数、数据库、服务器身份、编译缓存、站点生成的订阅规则文件或签名程序包。保留现有规则文件生成流程。仓库内旧的全新安装 SQL 不等同于现役数据库，不能直接用它覆盖现有面板。
+
+## 目录与边界
+
+- `app/routes.php` 增加管理员页面、数据接口和单独的 Agent 接口。原节点同步与订阅接口保持独立。
+- `src/Controllers/Admin/BackendController.php` 复用管理员中间件，写入操作还校验 CSRF 和管理员密码。现有管理员共享运维权限。
+- `src/Controllers/AgentController.php` 与 `src/Services/BackendManager.php` 负责签名验证、任务、库存及批次。
+- `resources/views/metron/admin/backend.tpl` 和 `public/assets/node457/manager.*` 实现管理界面。原节点监控表额外显示实例关联。
+- `manager/schema.sql` 只创建八张 bm_ 表。节点关联按每个实例上报的 ID 集保存。绑定冲突或混用其他面板的实例禁止变更。
+- `manager/agent` 是独立 Go 模块。只执行内置动作，不接收脚本、任意命令和任意本地路径。
+
+## 面板安装
+
+需要已配置的 Slim 3、Smarty 3、Illuminate Database 5.2、PHP 7.4 及 sodium、curl、MySQL 8。确认 Web 目录只公开 public。先做文件、数据库和服务配置备份。先在隔离副本中核对现有插件、路由和数据库列。严禁将生产配置提交到 Git。
+
+在部署机外通过 Linux 和 Go 1.22 以上版本构建。从仓库根目录执行以下命令。若交叉构建，应在 Linux 测试环境运行测试。
+
+```bash
+set -e
+mkdir -p public/manager
+(
+  cd manager/agent
+  go test ./...
+  go vet ./...
+  for arch in amd64 arm64; do
+    CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -mod=readonly -trimpath -ldflags '-s -w' -o "../../public/manager/linux-$arch" .
+  done
+)
+install -m0644 manager/install.sh public/manager/install.sh
+```
+
+将程序包和变更同步到目标面板。只在面板根目录运行以下命令，按实际环境替换 Web 账户。测试脚本仅使用当前数据库连接上的临时表。迁移保留原有签名密钥，重新签署两个程序包。
+
+```bash
+set -e
+php manager/test.php
+install -d -m0700 -o www -g www storage/manager
+php manager/console.php migrate
+chown root:www storage/manager/secret
+chmod 0640 storage/manager/secret
+```
+
+将 `storage/manager/secret` 单独做加密备份。每分钟由 Web 账户在项目根目录执行 `php manager/console.php tick`，用于定时任务、暂停失联任务、清理七天前的指标与发送告警。不要使用 root 执行定时巡检。新接口禁止 CDN 缓存和浏览器挑战。禁止代理和调试工具记录绑定码、请求正文和管理员密码。
+
+## 首次绑定
+
+1. 在后台「节点 → VPS 运维中心 → 添加服务器」填写名称与地区。使用与 XrayR 配置内 ApiHost 一致的 HTTPS 域名。复制安装命令，绑定码只在终端提示时输入。
+2. VPS 需为 Linux amd64 或 arm64，具备 systemd、bash、curl、sha256sum 和支持 Ed25519 原始签名验证的 OpenSSL 3。绑定凭证 15 分钟后过期。命令先校验安装脚本摘要，脚本再用绑定码携带的公钥验证程序签名。
+3. Agent 只主动向面板 `/api/agent/v1/exchange` 发送签名请求。各主机使用独立 Ed25519 密钥和持久化请求序号。面板回复绑定主机 ID、请求序号和过期时间。VPS 和面板都需要校时。注册后约 30 秒一次心跳，监控详情临时缩短间隔。
+4. 在「服务器」和「实例管理」核对是否出现预期的主节点。若结果为空，检查 ApiHost、PanelType、ApiConfig.NodeID 和服务配置路径。示例 curl 命令和绑定码不应保存在工单中。
+5. 服务由 `systemctl status metron-agent` 检查，日志使用 `journalctl -u metron-agent`。停止并撤销后保留身份私钥，历史备份解密依赖它。
+
+## 从监控切换到可管理
+
+默认 `Writable` 为 false。升级前每个主节点均需在本机配置专属 SOCKS5 测试端口，端口必须实际经过对应节点认证和转发。禁止配置具有直连回退的出口。健康检测通过这些端口访问管理员控制的 HTTPS 探测地址，须返回 2xx。Agent 不会自动建立这些代理。缺少探针时不要开放升级权限。
+
+以下为本机 `/etc/metron-agent/policy.json` 的示例。把示例 ID、端口和探测地址替换成测试环境实际值，确认可用后才将 Writable 改为 true，再执行 `systemctl restart metron-agent`。
+
+```json
+{
+  "Writable": false,
+  "Sources": [
+    "https://github.com/jameqq/XrayRP/releases/download/",
+    "docker.io/jamqi20/xray2023:"
+  ],
+  "Proxies": {"41": "socks5://127.0.0.1:11041"},
+  "Probe": "https://probe.example.invalid/health"
+}
+```
+
+面板录入 Stable、Beta、Custom、Legacy 版本时从可信渠道核对摘要。Shell 使用完整 GitHub Release ZIP URL、对应架构与 ZIP 的 SHA-256。Docker 需填写带注册表和标签的完整地址及清单摘要。自定义来源须同时在 VPS 本机允许，优先只信任自己控制的仓库。镜像摘要按目标架构核对。版本登记不会自行触发部署。
+
+## 兼容性与更新
+
+- Shell 支持名称含 XrayR 的 systemd 服务，ExecStart 直接执行绝对路径 XrayR，使用独立的 -c 或 --config 绝对配置路径。共享二进制、软链接或非标准包装器需先人工检查。
+- Docker 支持 Docker Compose v2 单文件项目、明确的服务和 image 字段、挂载至 /etc/XrayR 的独立配置目录、跨重建保留的流量目录。多文件、动态镜像表达式、共享服务多副本、非 Compose 容器不自动升级。不要在升级同时手动修改 Compose。重建只操作目标服务，校验环境、挂载、网络模式与重启策略。若镜像内置环境变化也可能触发保守回滚。
+- 不修改协议、用户、订阅或计费逻辑。快照排除 .traffic、识别到的流量目录、日志和大型 .dat 文件。自定义流量目录请通过明确的环境变量设置，不要放在无法识别的配置路径中。
+- 先对单个测试实例执行备份、指定版本升级与回滚，再使用「批量升级」。可搜索、按地区和部署筛选、选中全部可管理项。相同实例只创建一次任务。第一个实例作为测试，每次成功后等待 5 分钟再继续下一个。定时升级仅允许单次、未来 30 天内的已登记 Stable 版本，默认无计划。
+- 失败、失联或节点关联变化会暂停任务。取消只停止未下发部分。已领取操作继续由本地保护。失联后禁止盲目重试，先查看本机 journal 和真实运行状态。确认批次和实际版本后再新建任务。监控数据保留七天，任务、备份、旧镜像由管理员按容量管理。
+
+## 回滚和停用
+
+切换前备份保存在 /var/lib/metron-agent/backup-任务编号。配置快照在本机加密，Shell 程序留存旧文件，Docker 保留本机镜像标签 metron-backup:job-编号。禁止在回滚窗口中清除旧镜像和身份文件。升级后需确认运行状态、新节点心跳与实际 HTTPS 转发。自动回滚失败时暂停后续操作，人工核查服务、旧文件或镜像、本机磁盘和测试线路，不能仅凭进程存在判为成功。
+
+手工回滚通过「备份回滚」选择与实例匹配的备份。会保留一份当前备份，再恢复旧版本和已备份配置文件。新增文件不会主动删除，流量队列不回退。失联期间未确认的任务会标记为待核实。撤销凭证只阻止后续通信，必要时登录服务器停止 Agent。
+
+停用整个模块时先取消未下发任务，等待在途任务结束，停止各机 Agent，停用巡检，再还原受影响的面板源码、模板与静态文件，清理对应模板编译缓存。保留 bm_ 表、签名密钥和备份，不回退用户与计费数据。

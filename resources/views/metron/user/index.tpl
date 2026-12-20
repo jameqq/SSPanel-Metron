@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
     <title>用户中心 &mdash; {$config["appName"]}</title>
     <link href="{$metron['assets_url']}/css/client/metron-icon.css" rel="stylesheet" type="text/css"/>
@@ -30,234 +30,66 @@
                             </div>
                         </div>
                     </div>
+<link rel="stylesheet" href="/assets/node457/usage.css?v=1220a">
                     {if $user->class != -1}
                         <div class="d-flex flex-column-fluid">
-                            <div class="container">
-                                <div id="index-alert">
-                                </div>
-                                <div class="row">
-                                    <div class="col-sm-6 col-lg-6 col-xl-3 ">
-                                        <div class="card card-custom mb-8 {$style[$theme_style]['index']['dash1']['bg']} {$metron['style_shadow']}">
-                                            <div class="card-body pt-6 pl-4 pb-0">
-                                                <div class="d-flex pt-4 pl-4 pr-4 pb-0">
-                                                    <span class="svg-icon svg-icon-4x {$style[$theme_style]['index']['dash1']['svg']}">
-                                                        <svg xmlns="http://www.w3.org/2000/svg"
-                                                             xmlns:xlink="http://www.w3.org/1999/xlink" width="24px"
-                                                             height="24px" viewBox="0 0 24 24" version="1.1"
-                                                             class="kt-svg-icon">
-                                                            <g stroke="none" stroke-width="1" fill="none"
-                                                               fill-rule="evenodd">
-                                                                <polygon points="0 0 24 0 24 24 0 24"></polygon>
-                                                                <path d="M12,11 C9.790861,11 8,9.209139 8,7 C8,4.790861 9.790861,3 12,3 C14.209139,3 16,4.790861 16,7 C16,9.209139 14.209139,11 12,11 Z"
-                                                                      fill="#000000" fill-rule="nonzero"
-                                                                      opacity="0.3"></path>
-                                                                <path d="M3.00065168,20.1992055 C3.38825852,15.4265159 7.26191235,13 11.9833413,13 C16.7712164,13 20.7048837,15.2931929 20.9979143,20.2 C21.0095879,20.3954741 20.9979143,21 20.2466999,21 C16.541124,21 11.0347247,21 3.72750223,21 C3.47671215,21 2.97953825,20.45918 3.00065168,20.1992055 Z"
-                                                                      fill="#000000" fill-rule="nonzero"></path>
-                                                            </g>
-                                                        </svg>
-                                                    </span>
-                                                    <div class="d-flex flex-column ml-3 mr-5">
-                                                        <div class="font-size-h4 {$style[$theme_style]['index']['text']} mb-2">
-                                                            <strong>{if $user->class_expire!="1989-06-04 00:05:00" && $user->class >= 1}
-                                                                    <span class="counter">{$class_left_days}</span>
-                                                                    天{elseif $user->class <= 0}
-                                                                    <span class="counter">已过期</span>
-                                                                {else}未知{/if}</strong></div>
-                                                        <p class="text-dark-50">会员时长</p>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div class="card-body pt-2 pl-5 pr-3 pb-1">
-                                                <p class="text-dark-50">
-                                                    {foreach $metron['user_level'] as $user_level_class => $user_level_name}
-                                                        {if $user->class == $user_level_class}{$user_level_name}{/if}
-                                                    {/foreach}
-                                                    :
-                                                    {if $user->class_expire != "1989-06-04 00:05:00" && $user->class >= 1}
-                                                        {substr($user->class_expire, 0, 10)} 到期
-                                                    {elseif $user->class == 0}
-                                                        已过期
-                                                    {elseif $user->class == -1}
-                                                        请购买套餐激活账号
-                                                    {else}永久{/if}
-                                                </p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="col-sm-6 col-lg-6 col-xl-3 ">
-                                        <div class="card card-custom mb-8 {$style[$theme_style]['index']['dash2']['bg']} {$metron['style_shadow']}">
-                                            <div class="card-body pt-6 pl-4 pb-0">
-                                                <div class="d-flex pt-4 pl-4 pr-4 pb-0">
-                                                    <span class="svg-icon svg-icon-4x {$style[$theme_style]['index']['dash2']['svg']}">
-                                                        <svg xmlns="http://www.w3.org/2000/svg"
-                                                             xmlns:xlink="http://www.w3.org/1999/xlink" width="24px"
-                                                             height="24px" viewBox="0 0 24 24" version="1.1"
-                                                             class="kt-svg-icon">
-                                                            <g stroke="none" stroke-width="1" fill="none"
-                                                               fill-rule="evenodd">
-                                                                <rect x="0" y="0" width="24" height="24"/>
-                                                                <path d="M5,5 L5,15 C5,15.5948613 5.25970314,16.1290656 5.6719139,16.4954176 C5.71978107,16.5379595 5.76682388,16.5788906 5.81365532,16.6178662 C5.82524933,16.6294602 15,7.45470952 15,7.45470952 C15,6.9962515 15,6.17801499 15,5 L5,5 Z M5,3 L15,3 C16.1045695,3 17,3.8954305 17,5 L17,15 C17,17.209139 15.209139,19 13,19 L7,19 C4.790861,19 3,17.209139 3,15 L3,5 C3,3.8954305 3.8954305,3 5,3 Z"
-                                                                      fill="#000000" fill-rule="nonzero"
-                                                                      transform="translate(10.000000, 11.000000) rotate(-315.000000) translate(-10.000000, -11.000000) "/>
-                                                                <path d="M20,22 C21.6568542,22 23,20.6568542 23,19 C23,17.8954305 22,16.2287638 20,14 C18,16.2287638 17,17.8954305 17,19 C17,20.6568542 18.3431458,22 20,22 Z"
-                                                                      fill="#000000" opacity="0.3"/>
-                                                            </g>
-                                                        </svg>
-                                                    </span>
-                                                    <div class="d-flex flex-column ml-3 mr-5">
-                                                        <div class="font-size-h4 {$style[$theme_style]['index']['text']} mb-2">
-                                                            <strong>{$user->unusedTraffic()}</strong></div>
-                                                        <p class="text-dark-50">剩余流量</p>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div class="card-body pt-2 pl-5 pr-3 pb-1">
-                                                <p class="text-dark-50">下次重置：{$user->valid_use_loop()}
-                                                    {if $metron['advanceResetFlow'] === true}
-                                                        <span id="advance_reset_flow_onclick"
-                                                              class="label {$style[$theme_style]['index']['dash2']['btn']} label-inline font-weight-lighter ml-1 mr-2 cursor_onclick"
-                                                              onclick="index.advanceResetFlow('get');">提前重置</span>
-                                                    {/if}
-                                                </p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="col-sm-6 col-lg-6 col-xl-3 ">
-                                        <div class="card card-custom mb-8 {$style[$theme_style]['index']['dash3']['bg']} {$metron['style_shadow']}">
-                                            <div class="card-body pt-6 pl-4 pb-0">
-                                                <div class="d-flex pt-4 pl-4 pr-4 pb-0">
-                                                    <span class="svg-icon svg-icon-4x {$style[$theme_style]['index']['dash3']['svg']}">
-                                                        <svg xmlns="http://www.w3.org/2000/svg"
-                                                             xmlns:xlink="http://www.w3.org/1999/xlink" width="24px"
-                                                             height="24px" viewBox="0 0 24 24" version="1.1">
-                                                            <g stroke="none" stroke-width="1" fill="none"
-                                                               fill-rule="evenodd">
-                                                                <rect x="0" y="0" width="24" height="24"/>
-                                                                <path d="M8,2.5 C7.30964406,2.5 6.75,3.05964406 6.75,3.75 L6.75,20.25 C6.75,20.9403559 7.30964406,21.5 8,21.5 L16,21.5 C16.6903559,21.5 17.25,20.9403559 17.25,20.25 L17.25,3.75 C17.25,3.05964406 16.6903559,2.5 16,2.5 L8,2.5 Z"
-                                                                      fill="#000000" opacity="0.3"/>
-                                                                <path d="M8,2.5 C7.30964406,2.5 6.75,3.05964406 6.75,3.75 L6.75,20.25 C6.75,20.9403559 7.30964406,21.5 8,21.5 L16,21.5 C16.6903559,21.5 17.25,20.9403559 17.25,20.25 L17.25,3.75 C17.25,3.05964406 16.6903559,2.5 16,2.5 L8,2.5 Z M8,1 L16,1 C17.5187831,1 18.75,2.23121694 18.75,3.75 L18.75,20.25 C18.75,21.7687831 17.5187831,23 16,23 L8,23 C6.48121694,23 5.25,21.7687831 5.25,20.25 L5.25,3.75 C5.25,2.23121694 6.48121694,1 8,1 Z M9.5,1.75 L14.5,1.75 C14.7761424,1.75 15,1.97385763 15,2.25 L15,3.25 C15,3.52614237 14.7761424,3.75 14.5,3.75 L9.5,3.75 C9.22385763,3.75 9,3.52614237 9,3.25 L9,2.25 C9,1.97385763 9.22385763,1.75 9.5,1.75 Z"
-                                                                      fill="#000000" fill-rule="nonzero"/>
-                                                            </g>
-                                                        </svg>
-                                                    </span>
-                                                    <div class="d-flex flex-column ml-3 mr-5">
-                                                        <div class="font-size-h4 {$style[$theme_style]['index']['text']} mb-2">
-                                                            <strong>{$user->online_ip_count()}
-                                                                / {if $user->node_connector == 0}无限制{else}{$user->node_connector}{/if}</strong>
-                                                        </div>
-                                                        <p class="text-dark-50">在线设备</p>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div class="card-body pt-2 pl-5 pr-3 pb-1">
-                                                <p class="text-dark-50">
-                                                    上次使用: {if $user->lastSsTime() == '从未使用喵'}从未使用过{else}{substr($user->lastSsTime(), 5)}{/if}</p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="col-sm-6 col-lg-6 col-xl-3 ">
-                                        <div class="card card-custom mb-8 {$style[$theme_style]['index']['dash4']['bg']} {$metron['style_shadow']}">
-                                            <div class="card-body pt-6 pl-4 pb-0">
-                                                <div class="d-flex pt-4 pl-4 pr-4 pb-0">
-                                                    <span class="svg-icon svg-icon-4x {$style[$theme_style]['index']['dash4']['svg']}">
-                                                        <svg xmlns="http://www.w3.org/2000/svg"
-                                                             xmlns:xlink="http://www.w3.org/1999/xlink" width="24px"
-                                                             height="24px" viewBox="0 0 24 24" version="1.1">
-                                                            <g stroke="none" stroke-width="1" fill="none"
-                                                               fill-rule="evenodd">
-                                                                <rect x="0" y="0" width="24" height="24"/>
-                                                                <circle fill="#000000" opacity="0.3" cx="20.5" cy="12.5"
-                                                                        r="1.5"/>
-                                                                <rect fill="#000000" opacity="0.3"
-                                                                      transform="translate(12.000000, 6.500000) rotate(-15.000000) translate(-12.000000, -6.500000) "
-                                                                      x="3" y="3" width="18" height="7" rx="1"/>
-                                                                <path d="M22,9.33681558 C21.5453723,9.12084552 21.0367986,9 20.5,9 C18.5670034,9 17,10.5670034 17,12.5 C17,14.4329966 18.5670034,16 20.5,16 C21.0367986,16 21.5453723,15.8791545 22,15.6631844 L22,18 C22,19.1045695 21.1045695,20 20,20 L4,20 C2.8954305,20 2,19.1045695 2,18 L2,6 C2,4.8954305 2.8954305,4 4,4 L20,4 C21.1045695,4 22,4.8954305 22,6 L22,9.33681558 Z"
-                                                                      fill="#000000"/>
-                                                            </g>
-                                                        </svg>
-                                                    </span>
-                                                    <div class="d-flex flex-column ml-3 mr-5">
-                                                        <div class="font-size-h4 {$style[$theme_style]['index']['text']} mb-2">
-                                                            <strong>¥ {$user->money}</strong></div>
-                                                        <p class="text-dark-50">钱包余额</p>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div class="card-body pt-2 pl-5 pr-3 pb-1">
-                                                <p class="text-dark-50">返利累计: ¥ {$paybacks_sum}</p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="row">
-                                    <div class="col-lg-7">
-                                        <!-- 客户端下载 -->
-                                        {include file='include/index/client.tpl'}
-                                        <!-- 公告-->
-                                        <div class="card card-custom bgi-no-repeat gutter-b {$metron['style_shadow']}"
-                                             {if $theme_style !== 'dark'}style="background-position: right top; background-size: 30% auto; background-image: url({$metron['assets_url']}/media/svg/shapes/abstract-2.svg)" {/if}>
-                                            <div class="card-header border-0 pt-5">
-                                                <div class="card-title font-weight-bolder">
-                                                    <div class="card-label {$style[$theme_style]['global']['title']} font-weight-bold font-size-h3">
-                                                        <i class="fas fa-bullhorn icon-md {$style[$theme_style]['global']['title']}"></i><strong>
-                                                            最新公告</strong>
-                                                        <div class="font-size-sm text-muted mt-2">
-                                                            更新日期：{$ann->date}</div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div class="card-body">
-                                                <div class="text-dark-50 font-weight-normal font-size-lg-h4 font-size-h5">{$ann->content}</div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div class="col-lg-5">
-                                        <!-- 订阅地址 -->
-                                        <div class="card card-custom gutter-b {$metron['style_shadow']}">
-                                            <div class="card-header border-0 pt-5">
-                                                <div class="card-title font-weight-bolder">
-                                                    <div class="card-label {$style[$theme_style]['global']['title']} font-weight-bold font-size-h3">
-                                                        <i class="fa fa-magic icon-md {$style[$theme_style]['global']['title']}"></i><strong>
-                                                            订阅地址</strong>
-                                                        <div class="font-size-sm text-muted mt-2"></div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div class="card-body">
-                                                <div class="row">
-                                                    <div class="col">
-                                                        {include file='include/index/sub_button.tpl'}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <!-- 节点流量统计 -->
-                                        <div class="card card-custom gutter-b {$metron['style_shadow']}"
-                                             id="index-NodeTrafficChart-card">
-                                            <div class="card-header border-0 pt-5">
-                                                <div class="card-title font-weight-bolder">
-                                                    <div class="card-label {$style[$theme_style]['global']['title']} font-weight-bold font-size-h3">
-                                                        <i class="fa fa-fill-drip icon-md {$style[$theme_style]['global']['title']}"></i><strong>
-                                                            流量统计</strong>
-                                                        <div class="font-size-sm text-muted mt-2">72小时内产生流量超过 10 MB
-                                                            的节点统计
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div class="card-body pt-0">
-                                                <div id="NodeTrafficChart"></div>
-                                                <div id="NodeTrafficChart_null" class="text-center p-10"
-                                                     style="display: none;">
-                                                    <h3 class="display-5 text-muted">暂无记录</h3>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                    </div>
-
-                                </div>
+                            <div class="container ub-home {if $theme_style === 'dark'}usage-dark{/if}">
+                                <div id="index-alert"></div>
+<section class="usage-board" aria-label="账户概览">
+ <div class="ub-plan">
+  <div class="ub-top"><span>本周期剩余</span><span class="ub-badge">{foreach $metron['user_level'] as $user_level_class => $user_level_name}{if $user->class == $user_level_class}{$user_level_name|escape:'html'}{/if}{/foreach}</span></div>
+  <strong class="ub-amount">{$user->unusedTraffic()}</strong>
+  <div class="ub-top"><span id="ub-used">已用 {$user->usedTraffic()} / {$user->enableTraffic()}</span><span id="ub-pct">{$user->trafficUsagePercent()}%</span></div>
+  <div class="ub-meter"><i style="width:{$user->trafficUsagePercent()}%"></i></div>
+  <div class="ub-top"><span id="ub-next">重置日期　{$user->valid_use_loop()|escape:'html'}</span>
+  {if $metron['advanceResetFlow'] === true}<button id="advance_reset_flow_onclick" type="button" onclick="index.advanceResetFlow('get');">提前重置</button>{/if}</div>
+  <div class="ub-top"><span>{if $user->class >= 1 && $user->class_expire != "1989-06-04 00:05:00"}套餐到期　{substr($user->class_expire,0,10)} · 剩余 {$class_left_days} 天{else}当前等级　{$user->class}{/if}</span></div>
+ </div>
+ <div class="ub-trend">
+  <div class="ub-top"><strong>流量统计</strong><div class="ub-switch" role="group" aria-label="流量统计范围"><button type="button" aria-pressed="true" data-span="7">7 天</button><button type="button" aria-pressed="false" data-span="30">30 天</button><button type="button" aria-pressed="false" data-span="0">节点 72 小时</button></div></div>
+  <div class="ub-top ub-controls">
+   <button type="button" id="ub-mode" aria-pressed="false">计费流量 ⇄</button>
+   <small id="ub-asof" role="status"></small>
+   <button type="button" id="ub-refresh">刷新</button>
+  </div>
+  <div id="ub-daily">
+  <div id="ub-total" role="status">正在读取流量记录…</div>
+  <div id="ub-bars" aria-label="每日流量"></div>
+  <div class="ub-top"><span id="ub-range"></span><span id="ub-readout"></span></div>
+  <small id="ub-period"></small>
+  <small id="ub-note"></small>
+  </div>
+  <div id="ub-nodes" hidden>
+   <div id="ub-node-total" role="status"></div>
+   <small>近 72 小时 · 仅显示计费流量达到 10 MB 的节点，占比按所列节点计算</small>
+   <div id="ub-rank" tabindex="0" aria-label="节点计费流量" aria-live="polite"></div>
+  </div>
+ </div>
+ <div class="ub-kpis">
+  <div>今日已用<b id="ub-today">{$user->TodayusedTraffic()}</b><small id="ub-yesterday">昨日记录加载中</small></div>
+  <div>在线 IP<b>{$user->online_ip_count()} / {if $user->node_connector == 0}不限{else}{$user->node_connector}{/if}</b><small>最近使用　{$user->lastSsTime()|escape:'html'}</small></div>
+  <div>钱包余额<b>¥ {$user->money}</b><small>累计返利　¥ {$paybacks_sum}</small></div>
+  <div>重置规则<b>{if $user->auto_reset_day > 0}每月 {$user->auto_reset_day} 日{else}按套餐设置{/if}</b><small id="ub-reset">{if $user->auto_reset_day > 28}短月按最后一天重置{elseif $user->auto_reset_day > 0}重置额度　{$user->auto_reset_bandwidth} GB{else}以上方重置时间为准{/if}</small></div>
+ </div>
+ <nav class="ub-links" aria-label="常用操作">
+  <a href="/user/node">查找节点</a><a href="/user/node#favorites">我的收藏</a><a href="#home-subscription">订阅管理</a><a href="#client-downloads">下载与教程</a>
+ </nav>
+ <p hidden role="status" id="ub-sync"></p>
+</section>
+<script defer src="/assets/node457/usage.js?v=1220a"></script>
+<div class="ub-tools">
+ <section id="home-subscription" class="ub-card">
+  <h3>订阅管理</h3>
+  <p class="ub-caption">选择客户端，复制订阅或打开导入菜单。</p>
+  <div class="ub-subs" id="ub-subs">{include file='include/index/sub_button.tpl'}</div>
+  <button hidden type="button" id="ub-more" aria-controls="ub-subs" aria-expanded="false">更多客户端</button>
+ </section>
+ <div class="ub-download">{include file='include/index/client.tpl'}</div>
+ <section class="ub-card ub-news">
+  <div class="ub-top"><h3>最新公告</h3>{if $ann}<time>{$ann->date|escape:'html'}</time>{/if}</div>
+  <div class="ub-post">{if $ann}{$ann->content}{else}暂无公告{/if}</div>
+ </section>
+</div>
                             </div>
                         </div>
                     {else}
@@ -309,6 +141,7 @@
                                         </div>
                                     </div>
                                 </div>
+                                {include file='include/index/client.tpl'}
                                 </section>
                             </div>
                         </div>

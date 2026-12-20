@@ -294,15 +294,20 @@ class Metron
         }
 
         $next_restart = strtotime($user->valid_use_loop());     // 下次重置的Unix时间
-        $time = $next_restart - time();     // 距离重置还有多久
-        if ($time > $shopinfo['reset']*86400) {
-            $time = $shopinfo['reset']*86400;
+        $period = $shopinfo['reset']*86400;
+        $amount = $shopinfo['reset_value'];
+        if ((int)$user->auto_reset_day > 0) {
+            [$start,$next_restart] = \App\Services\PanelOps::window((int)$user->auto_reset_day,time());
+            $period = $next_restart-$start;
+            $amount = $user->auto_reset_bandwidth;
         }
+        $time = min($period,$next_restart-time());
+        if ($time <= 0 || $amount <= 0) return ['ret'=>0,'msg'=>'当前没有可提前重置的额度'];
         if ((int) strtotime($user->class_expire) - time() < $time) {
             return ['ret' => 0, 'msg' => '您剩余的会员时长已经低于重置周期'];
         }
-        $bi = round($time / ($shopinfo['reset']*86400), 10);
-        $add_flow = bcmul($shopinfo['reset_value']*1024*1024*1024, $bi);
+        $bi = round($time / $period, 10);
+        $add_flow = bcmul($amount*1024*1024*1024, $bi);
 
         $res = [
             'ret' => 1,
@@ -323,6 +328,7 @@ class Metron
     public function setAdvanceResetFlow($user)
     {
         $info = $this->getAdvanceResetFlow($user);
+        if (!$info['ret']) return $info;
 
         $user->transfer_enable += $info['info']['add_flow'];
         $user->class_expire = date('Y-m-d H:i:s', (strtotime($user->class_expire) - $info['info']['sub_time']));

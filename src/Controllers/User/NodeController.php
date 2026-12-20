@@ -39,9 +39,21 @@ class NodeController extends UserController
         }
 
         $db = new DatatablesHelper();
-        $infoLogs = $db->query('SELECT * FROM ( SELECT * FROM `ss_node_info` WHERE log_time > ' . (time() - 300) . ' ORDER BY id DESC LIMIT 999999999999 ) t GROUP BY node_id ORDER BY id DESC');
-        $onlineLogs = $db->query('SELECT * FROM ( SELECT * FROM `ss_node_online_log` WHERE log_time > ' . (time() - 300) . ' ORDER BY id DESC LIMIT 999999999999 ) t GROUP BY node_id ORDER BY id DESC');
+        $infoLogs = $db->query('SELECT l.* FROM `ss_node_info` l JOIN (SELECT node_id, MAX(id) id FROM `ss_node_info` WHERE log_time > ' . (time() - 300) . ' GROUP BY node_id) latest ON l.id = latest.id ORDER BY l.id DESC');
+        $infoLogs = array_column($infoLogs, null, 'node_id');
+        $onlineLogs = $db->query('SELECT l.* FROM `ss_node_online_log` l JOIN (SELECT node_id, MAX(id) id FROM `ss_node_online_log` WHERE log_time > ' . (time() - 300) . ' GROUP BY node_id) latest ON l.id = latest.id ORDER BY l.id DESC');
+        $onlineLogs = array_column($onlineLogs, null, 'node_id');
 
+        $showMedia = MetronSetting::get('show_stream_media');
+        $streamMap = MetronSetting::get('streaming_media_unlock_multiplexing') ?: [];
+        $media = [];
+        if ($showMedia) {
+            $rows = $db->query('SELECT m.node_id,m.created_at,m.result FROM stream_media m JOIN
+                (SELECT MAX(id) id FROM stream_media WHERE created_at > ' . (time()-86460) . ' GROUP BY node_id) a ON a.id=m.id');
+            $media = array_column($rows,null,'node_id');
+        }
+        $maintenance = array_column($db->query('SELECT node_id,maintenance_until FROM ops_node WHERE maintenance_until > '.time()), 'maintenance_until','node_id');
+        $probes = array_column($db->query('SELECT node_id,entry_ok FROM ops_node WHERE entry_checked > '.(time()-300)), 'entry_ok','node_id');
         $array_nodes = [];
         $nodes_muport = [];
 
@@ -68,44 +80,13 @@ class NodeController extends UserController
             $array_node['group']      = $node->node_group;
 
             $array_node['unlock'] = [];
-            if (MetronSetting::get('show_stream_media')) {
-                $unlock = StreamMedia::where('node_id', $node->id)
-                    ->orderBy('id', 'desc')
-                    ->where('created_at', '>', time() - 86460) // 只获取最近一天零一分钟内上报的数据
-                    ->first();
-                if ($unlock != null) {
-                    $details = json_decode($unlock->result, true);
-                    $details = str_replace('Originals Only', '仅限自制', $details);
-                    $details = str_replace('Oversea Only', '仅限海外', $details);
-                    $array_node['unlock'] = [
-                        'node_name' => $node->name,
-                        'created_at' => $unlock->created_at,
-                        'unlock_item' => $details
-                    ];
-                }
-
-                if (MetronSetting::get('streaming_media_unlock_multiplexing') != null ) {
-                    $value = MetronSetting::get('streaming_media_unlock_multiplexing');
-                    $array_keys = array_keys($value);
-                    if (in_array($node->id, $array_keys)){
-                        $key_node = Node::where('id', $node->id)->first();
-                        $value_node = StreamMedia::where('node_id', $value[$node->id])
-                            ->orderBy('id', 'desc')
-                            ->where('created_at', '>', time() - 86460) // 只获取最近一天零一分钟内上报的数据
-                            ->first();
-
-                        if ($value_node != null) {
-                            $details = json_decode($value_node->result, true);
-                            $details = str_replace('Originals Only', '仅限自制', $details);
-                            $details = str_replace('Oversea Only', '仅限海外', $details);
-
-                            $array_node['unlock'] = [
-                                'node_name' => $key_node->name,
-                                'created_at' => $value_node->created_at,
-                                'unlock_item' => $details
-                            ];
-                        }
-                    }
+            $unlock = $media[$streamMap[$node->id] ?? $node->id] ?? $media[$node->id] ?? null;
+            if ($unlock) {
+                $unlock = (array) $unlock;
+                $details = json_decode($unlock['result'],true);
+                if (is_array($details)) {
+                    $array_node['unlock'] = ['node_name'=>$node->name,'created_at'=>$unlock['created_at'],
+                        'unlock_item'=>str_replace(['Originals Only','Oversea Only'],['仅限自制','仅限海外'],$details)];
                 }
             }
 
@@ -126,37 +107,38 @@ class NodeController extends UserController
             }
 
             $array_node['online_user'] = 0;
-
-            foreach ($onlineLogs as $log) {
-                if ($log['node_id'] != $node->id) {
-                    continue;
-                }
-                if (in_array($node->sort, array(0, 7, 8, 10, 11, 12, 13, 14, 15))) {
+            $status_node = $node->getStatusSourceNode();
+            if (isset($onlineLogs[$status_node->id])) {
+                $log = $onlineLogs[$status_node->id];
+                if (in_array($status_node->sort, array(0, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18))) {
                     $array_node['online_user'] = $log['online_user'];
                 } else {
                     $array_node['online_user'] = -1;
                 }
-                break;
             }
 
             // check node status
             // 0: new node; -1: offline; 1: online
-            $node_heartbeat = $node->node_heartbeat + 300;
+            $node_heartbeat = $status_node->node_heartbeat + 300;
             $array_node['online'] = -1;
-            if (!in_array($node->sort, array(0, 1, 7, 8, 10, 11, 12, 13, 14, 15)) || $node_heartbeat == 300) {
+            if (!in_array($status_node->sort, array(0, 1, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18)) || $node_heartbeat == 300) {
                 $array_node['online'] = 0;
             } elseif ($node_heartbeat > time()) {
                 $array_node['online'] = 1;
             }
 
-            $array_node['latest_load'] = -1;
-            foreach ($infoLogs as $log) {
-                if ($log['node_id'] == $node->id) {
-                    $array_node['latest_load'] = (explode(' ', $log['load']))[0] * 100;
-                    break;
-                }
-            }
-
+            $array_node['latest_load'] = isset($infoLogs[$status_node->id])
+                ? round((float) $infoLogs[$status_node->id]['load'] * 100) : -1;
+            $array_node['route_label'] = $node->parent_node_id || stripos($node->server, 'relayserver=') !== false
+                || preg_match('/中转|转发/u', $node->name) ? '中转' : '直连';
+            if (preg_match('/tunnel|[-_ ]tun\\b|隧道/iu',$node->name)) $array_node['route_label']='Tunnel';
+            elseif (stripos($node->name,'CDN')!==false) $array_node['route_label']='CDN';
+            $array_node['entry_status'] = !$node->parent_node_id ? '' : (!isset($probes[$node->id]) ? '入口未测' :
+                ($probes[$node->id] ? 'TCP 可达' : 'TCP 未通'));
+            $until=max($maintenance[$node->id]??0,$maintenance[$node->parent_node_id]??0);
+            $array_node['maintenance_at']=(int)$until;
+            $array_node['maintenance']=$until ? date('m-d H:i',$until) : '';
+            $array_node['inherited'] = (int)$node->parent_node_id > 0;
             $array_node['traffic_used'] = (int) Tools::flowToGB($node->node_bandwidth);
             $array_node['traffic_limit'] = (int) Tools::flowToGB($node->node_bandwidth_limit);
             if ($node->node_speedlimit == 0.0) {
@@ -264,6 +246,13 @@ class NodeController extends UserController
                 }
                 break;
             case 13:
+            case 11:
+            case 12:
+            case 14:
+            case 15:
+            case 16:
+            case 17:
+            case 18:
                 if ((($user->class >= $node->node_class && ($user->node_group == $node->node_group || $node->node_group == 0)) || $user->is_admin) && ($node->node_bandwidth_limit == 0 || $node->node_bandwidth < $node->node_bandwidth_limit)) {
                     return $this->view()->assign('node', $node)->assign('user', $user)->assign('mu', $mu)->assign('relay_rule_id', $relay_rule_id)->registerClass('URL', URL::class)->display('user/nodeinfo.tpl');
                 }

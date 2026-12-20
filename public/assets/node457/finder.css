@@ -1,0 +1,40 @@
+#nf{padding:18px;border-radius:14px}
+.nf-line{display:grid;grid-template-columns:2fr repeat(4,1fr);gap:10px}
+.nf-line>*{min-width:0}
+.nf-options{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:12px}
+.nf-options label{margin:0;cursor:pointer;white-space:nowrap}
+.nf-options input{accent-color:#2868d7;vertical-align:middle;margin-right:3px}
+#nf-count{margin-left:auto}
+.nf-card .media-body{min-width:0;overflow-wrap:anywhere}
+.nf-card .media-title{white-space:normal!important;line-height:1.45}
+.nf-maint{color:#b45c05;background:#fff1d8;border-radius:5px;padding:1px 5px}
+.nf-tag{flex-wrap:wrap;font-size:12px;color:#3674cc;margin-top:3px;display:inline-flex;gap:6px;align-items:center}
+.nf-star{color:#77849c;border:0;background:transparent;font-size:21px;line-height:24px;padding:0 6px;cursor:pointer}
+.nf-star[aria-pressed=true]{color:#db8a05}
+#nf-qr svg{max-width:100%;height:auto;background:white}
+#nf-qr{text-align:center;margin-top:10px}
+.nf-card[hidden],.nf-section[hidden]{display:none!important}
+@media(max-width:767px){
+ .nf-line{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .nf-line input{grid-column:1/-1}
+ #nf-order{min-width:0}
+ #nf{padding:13px}
+ .nf-options{gap:10px}
+ .nf-card .media{display:flex;flex-wrap:wrap;align-items:center}
+ .nf-card .media-body{flex:1 1 60%}
+ .nf-card .media-items{flex:1 1 100%;display:flex!important;justify-content:space-around;padding-top:10px;margin:8px 0 0!important;border-top:1px solid #8798ac33}
+ .nf-card .media-item{margin:0!important;padding:0!important}
+ .nf-card .media img{width:39px;height:39px}
+ .nf-card .card-body{padding:14px!important}
+ .nf-card{margin-bottom:14px!important}
+ #nodeinfo-modern-fields code{overflow-wrap:anywhere}
+}
+
+.nf-star:focus-visible{outline:2px solid currentColor}
+@media(max-width:575px){
+ #nodeinfo-modern-modal .modal-dialog{margin:0;min-height:100%;display:flex;align-items:flex-end}
+ #nodeinfo-modern-modal .modal-content{max-height:92vh;border-radius:18px 18px 0 0}
+ #nodeinfo-modern-modal .modal-body{overflow:auto}
+ #nodeinfo-modern-modal .modal-footer{padding-bottom:max(14px,env(safe-area-inset-bottom))}
+ #nodeinfo-modern-modal button,.nf-star{min-height:40px}
+}

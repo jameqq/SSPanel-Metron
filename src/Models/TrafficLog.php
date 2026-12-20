@@ -12,24 +12,12 @@ class TrafficLog extends Model
 
     public function node()
     {
-        $node = Node::where('id', $this->attributes['node_id'])->first();
-        if ($node == null) {
-            self::where('id', '=', $this->attributes['id'])->delete();
-            return null;
-        }
-
-        return $node;
+        return Node::find($this->attributes['node_id']);
     }
 
     public function user()
     {
-        $user = User::where('id', $this->attributes['user_id'])->first();
-        if ($user == null) {
-            self::where('id', '=', $this->attributes['id'])->delete();
-            return null;
-        }
-
-        return $user;
+        return User::find($this->attributes['user_id']);
     }
 
     public function totalUsed()

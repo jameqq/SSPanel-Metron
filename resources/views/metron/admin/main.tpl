@@ -38,9 +38,11 @@
             color: #212121;
         }
     </style>
+    <link rel="stylesheet" href="/assets/node457/admin.css?v=1220a">
+    <script defer src="/assets/node457/admin.js?v=1220a"></script>
 </head>
 
-<body class="page-brand">
+<body class="page-brand admin-shell">
 <header class="header header-red header-transparent header-waterfall ui-header">
     <ul class="nav nav-list pull-left">
         <div>
@@ -101,6 +103,7 @@
 
                     <a class="waves-attach" data-toggle="collapse" href="#ui_menu_node">节点</a>
                     <ul class="menu-collapse collapse in" id="ui_menu_node">
+                        <li><a href="/admin/backend"><i class="icon icon-lg">dns</i>&nbsp;VPS 运维中心</a></li>
                         <li><a href="/admin/node"><i class="icon icon-lg">router</i>&nbsp;节点列表</a></li>
                         <li><a href="/admin/trafficlog"><i class="icon icon-lg">traffic</i>&nbsp;流量记录</a></li>
                         <li><a href="/admin/block"><i class="icon icon-lg">dialer_sip</i>&nbsp;已封禁IP</a></li>

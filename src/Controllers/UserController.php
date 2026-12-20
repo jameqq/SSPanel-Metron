@@ -48,7 +48,6 @@ use App\Utils\{
     TelegramSessionManager
 };
 use App\Metron\{Metron, MtAuth, MtTelegram};
-use Ramsey\Uuid\Uuid;
 use voku\helper\AntiXSS;
 use Exception;
 
@@ -57,6 +56,12 @@ use Exception;
  */
 class UserController extends BaseController
 {
+    public function usageSummary($request,$response,$args)
+    {
+        return $response->withHeader('Cache-Control','private, no-store')
+            ->withJson(\App\Services\PanelOps::trend($this->user));
+    }
+
     public function index($request, $response, $args)
     {
         $ssr_sub_token = LinkController::GenerateSSRSubCode($this->user->id, 0);
@@ -1134,10 +1139,6 @@ class UserController extends BaseController
     {
         $user = $this->user;
         $pwd = Tools::genRandomChar(16);
-        $current_timestamp = time();
-        $new_uuid = Uuid::uuid3(Uuid::NAMESPACE_DNS, $user->email . '|' . $current_timestamp);
-        $otheruuid = User::where('uuid', $new_uuid)->first();
-
         if ($pwd == '') {
             $res['ret'] = 0;
             $res['msg'] = '密码不能为空';
@@ -1148,15 +1149,8 @@ class UserController extends BaseController
             $res['msg'] = '密码无效';
             return $response->withJson($res);
         }
-        if ($otheruuid != null) {
-            $res['ret'] = 0;
-            $res['msg'] = '目前出现一些问题，请稍后再试';
-            return $response->withJson($res);
-        }
-
-        $user->uuid = $new_uuid;
-        $user->save();
-        $user->updateSsPwd($pwd);
+        $user->passwd = $pwd;
+        $user->rotateCredentials(false);
         $res['ret'] = 1;
 
         Radius::Add($user, $pwd);
@@ -1371,7 +1365,7 @@ class UserController extends BaseController
     public function resetURL($request, $response, $args)
     {
         $user = $this->user;
-        $user->clean_link();
+        $user->rotateCredentials(true);
         return $response->withStatus(302)->withHeader('Location', '/user');
     }
 

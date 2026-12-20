@@ -33,7 +33,8 @@
         border-bottom: 1px solid rgba(0,0,0,0.12);
     }
 </style>
-<main class="content">
+<link rel="stylesheet" href="/assets/node457/overview.css?v=1220">
+<main class="content" id="admin-dashboard">
     <div class="content-header ui-content-header">
         <div class="container">
             <h1 class="content-heading">汇总</h1>
@@ -41,25 +42,61 @@
     </div>
     <div class="container">
         <section class="content-inner margin-top-no">
-            <div class="row">
-                <div class="col-xx-12">
-                    <div class="card margin-bottom-no">
-                        <div class="card-main">
-                            <div class="card-inner">
-                                <p>下面是系统运行情况简报。</p>
-                            </div>
+            <section id="ops-overview" aria-label="面板运行与流量对账">
+                <div class="ov-head">
+                    <div><h2>运行概览</h2><div id="ov-stamp" role="status">正在读取最近一次巡检…</div></div>
+                    <button type="button" id="ov-refresh">
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4v6h-6M20 10a8 8 0 1 0-.7 6"/></svg>刷新
+                    </button>
+                </div>
+                <div id="ov-data" hidden>
+                    <div id="ov-audit">
+                        <span id="ov-mark" aria-hidden="true"></span>
+                        <div><strong id="ov-result"></strong><div id="ov-window"></div></div>
+                        <span id="ov-diff"></span>
+                    </div>
+                    <ul id="ov-alerts" hidden></ul>
+                    <div class="ov-groups">
+                        <div class="ov-group">
+                            <h3>今日流量</h3>
+                            <dl class="ov-traffic">
+                                <div><dt>原始流量</dt><dd id="ov-raw"></dd></div>
+                                <div><dt>计费流量</dt><dd id="ov-bill"></dd></div>
+                                <div><dt>延迟上报</dt><dd id="ov-late"></dd></div>
+                            </dl>
+                        </div>
+                        <div class="ov-group">
+                            <h3>主节点 <span id="ov-total"></span></h3>
+                            <div class="ov-track" aria-hidden="true"><i id="ov-online-bar"></i><i id="ov-offline-bar"></i></div>
+                            <dl class="ov-nodes">
+                                <div><dt>在线</dt><dd id="ov-online"></dd></div>
+                                <div><dt>未在线</dt><dd id="ov-offline"></dd></div>
+                                <div><dt>维护中</dt><dd id="ov-maint"></dd></div>
+                            </dl>
+                            <div id="ov-legacy"></div>
+                        </div>
+                        <div class="ov-group">
+                            <h3>服务器资源</h3>
+                            <dl class="ov-resources">
+                                <div><dt>CPU 使用率</dt><dd id="ov-cpu"></dd></div>
+                                <div><dt>可用内存</dt><dd id="ov-mem"></dd></div>
+                                <div><dt>剩余磁盘</dt><dd id="ov-disk"></dd></div>
+                                <div><dt>数据库连接</dt><dd id="ov-db"></dd></div>
+                            </dl>
                         </div>
                     </div>
                 </div>
-            </div>
+            </section>
+            <script defer src="/assets/node457/overview.js?v=1220"></script>
+            <h2 class="ov-subtitle">业务概览</h2>
             <div class="ui-card-wrap">
-                <div class="row">
+                <div class="row ov-business">
                     <div class="col-xx-12 col-sm-3">
                         <div class="card">
                             <div class="card-main">
                                 <div class="card-inner">
                                     <h5>收入情况</h5>
-                                    <p id="income_text" style="margin-top: 10px;">loading</p>
+                                    <dl id="income_text">读取中…</dl>
                                 </div>
                             </div>
                         </div>
@@ -69,7 +106,7 @@
                             <div class="card-main">
                                 <div class="card-inner">
                                     <h5>注册新用户</h5>
-                                    <p id="newusers_text" style="margin-top: 10px;">loading</p>
+                                    <dl id="newusers_text">读取中…</dl>
                                 </div>
                             </div>
                         </div>
@@ -79,7 +116,7 @@
                             <div class="card-main">
                                 <div class="card-inner">
                                     <h5>订单详细</h5>
-                                    <p id="order_text" style="margin-top: 10px;">loading</p>
+                                    <dl id="order_text">读取中…</dl>
                                 </div>
                             </div>
                         </div>
@@ -89,7 +126,7 @@
                             <div class="card-main">
                                 <div class="card-inner">
                                     <h5>工单详细</h5>
-                                    <p id="ticket_text" style="margin-top: 10px;">loading</p>
+                                    <dl id="ticket_text">读取中…</dl>
                                 </div>
                             </div>
                         </div>
@@ -105,7 +142,7 @@
                                     <button class="mdl-button mdl-js-button mdl-button--raised" onclick="getRefUserCount('yesterday')">昨天</button>
                                     <button class="mdl-button mdl-js-button mdl-button--raised" onclick="getRefUserCount('week')">本周</button>
                                     <button class="mdl-button mdl-js-button mdl-button--raised" onclick="getRefUserCount('month')">本月</button>
-                                    <table>
+                                    <div class="ov-scroll"><table>
                                         <thead>
                                         <tr>
                                             <th>用户ID</th>
@@ -116,7 +153,7 @@
                                         </thead>
                                         <tbody id="ref_user_count">
                                         </tbody>
-                                    </table>
+                                    </table></div>
                                 </div>
                             </div>
                         </div>
@@ -124,7 +161,7 @@
                             <div class="card-main">
                                 <div class="card-inner">
                                     <h5>72小时节点流量使用排名</h5>
-                                    <table>
+                                    <div class="ov-scroll"><table>
                                         <thead>
                                         <tr>
                                             <th>节点ID</th>
@@ -134,7 +171,7 @@
                                         </thead>
                                         <tbody id="node_traffic_text">
                                         </tbody>
-                                    </table>
+                                    </table></div>
                                 </div>
                             </div>
                         </div>
@@ -299,7 +336,7 @@
                                     <button class="mdl-button mdl-js-button mdl-button--raised" onclick="getRefMoneyCount('yesterday')">昨天</button>
                                     <button class="mdl-button mdl-js-button mdl-button--raised" onclick="getRefMoneyCount('week')">本周</button>
                                     <button class="mdl-button mdl-js-button mdl-button--raised" onclick="getRefMoneyCount('month')">本月</button>
-                                    <table>
+                                    <div class="ov-scroll"><table>
                                         <thead>
                                         <tr>
                                             <th>用户ID</th>
@@ -310,7 +347,7 @@
                                         </thead>
                                         <tbody id="ref_money_count">
                                         </tbody>
-                                    </table>
+                                    </table></div>
                                 </div>
                             </div>
                         </div>
@@ -318,7 +355,7 @@
                             <div class="card-main">
                                 <div class="card-inner">
                                     <h5>72小时用户流量使用排名</h5>
-                                    <table>
+                                    <div class="ov-scroll"><table>
                                         <thead>
                                         <tr>
                                             <th>用户ID</th>
@@ -329,7 +366,7 @@
                                         </thead>
                                         <tbody id="user_traffic_text">
                                         </tbody>
-                                    </table>
+                                    </table></div>
                                 </div>
                             </div>
                         </div>
@@ -457,6 +494,19 @@
 
 {literal}
 <script>
+    function showStats(id, rows) {
+        const list = document.getElementById(id);
+        list.replaceChildren(...rows.map(([label, value]) => {
+            const row = document.createElement('div');
+            const key = document.createElement('dt');
+            const number = document.createElement('dd');
+            key.textContent = label;
+            number.textContent = value == null ? '—' : value;
+            row.append(key, number);
+            return row;
+        }));
+    }
+
     function getIncome(date) {
         $.ajax({
             type: "GET",
@@ -468,8 +518,10 @@
             success: function (data) {
                 if (data.success) {
                     data = data.data;
-                    var html_text = `今日收入：${data.todayIncome}<br>昨日收入：${data.yesterdayIncome}<br>本周收入：${data.thisWeekIncome}<br>上周收入：${data.lastWeekIncome}<br>本月收入：${data.thisMonthIncome}<br>上月收入：${data.lastMonthIncome}`;
-                    $('#income_text').html(html_text);
+                    showStats('income_text', [
+                        ['今日', data.todayIncome], ['昨日', data.yesterdayIncome], ['本周', data.thisWeekIncome],
+                        ['上周', data.lastWeekIncome], ['本月', data.thisMonthIncome], ['上月', data.lastMonthIncome]
+                    ]);
                 } else {
                     console.log(data.error)
                 }
@@ -535,8 +587,10 @@
                 console.log(data.ret);
                 if (data.success) {
                     data = data.data;
-                    var html_text = `今日新用户：${data.today}<br>昨日新用户：${data.yesterday}<br>本周新用户：${data.thisWeek}<br>上周新用户：${data.lastWeek}<br>本月新用户：${data.thisMonth}<br>上月新用户：${data.lastMonth}`;
-                    $('#newusers_text').html(html_text);
+                    showStats('newusers_text', [
+                        ['今日', data.today], ['昨日', data.yesterday], ['本周', data.thisWeek],
+                        ['上周', data.lastWeek], ['本月', data.thisMonth], ['上月', data.lastMonth]
+                    ]);
                 } else {
                     console.log(data.error)
                 }
@@ -598,10 +652,10 @@
             success: function (data) {
                 if (data.success) {
                     data = data.data;
-                    var html_text = `今日总订单：${data.today_all}<br>今日成功订单：${data.today_success}<br>`+
-                        `昨日成功订单：${data.yesterday_success}<br>本周成功订单：${data.week_success}<br>`+
-                        `本月成功订单：${data.month_success}<br>上月成功订单：${data.last_month_success}`;
-                    $('#order_text').html(html_text);
+                    showStats('order_text', [
+                        ['今日总计', data.today_all], ['今日成功', data.today_success], ['昨日成功', data.yesterday_success],
+                        ['本周成功', data.week_success], ['本月成功', data.month_success], ['上月成功', data.last_month_success]
+                    ]);
                 } else {
                     console.log(data.error)
                 }
@@ -616,10 +670,10 @@
             success: function (data) {
                 if (data.success) {
                     data = data.data;
-                    var html_text = `开启状态：${data.open}<br>今日工单：${data.today_success}<br>`+
-                        `昨日工单：${data.yesterday_success}<br>本周工单：${data.week_success}<br>`+
-                        `本月工单：${data.month_success}<br>上月工单：${data.last_month_success}`;
-                    $('#ticket_text').html(html_text);
+                    showStats('ticket_text', [
+                        ['开启中', data.open], ['今日', data.today_success], ['昨日', data.yesterday_success],
+                        ['本周', data.week_success], ['本月', data.month_success], ['上月', data.last_month_success]
+                    ]);
                 } else {
                     console.log(data.error)
                 }

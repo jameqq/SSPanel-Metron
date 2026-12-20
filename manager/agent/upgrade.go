@@ -1,0 +1,468 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"gopkg.in/yaml.v3"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type snapshot struct {
+	Ref, Hash, Config, Image, OldID string
+	Files                           map[string][]byte
+	Modes                           map[string]os.FileMode
+}
+
+func folder(id int64) string { return filepath.Join(home, fmt.Sprintf("backup-%d", id)) }
+func (a *agent) vault() (cipher.AEAD, error) {
+	key := sha256.Sum256(append([]byte("bm-local-backup-v1"), a.Private.Seed()...))
+	b, e := aes.NewCipher(key[:])
+	if e != nil {
+		return nil, e
+	}
+	return cipher.NewGCM(b)
+}
+func (a *agent) backup(i Instance, id int64) error {
+	dir := folder(id)
+	if e := os.Mkdir(dir, 0700); e != nil {
+		return e
+	}
+	s := snapshot{Ref: i.Ref, Config: i.Config, Image: i.Image, OldID: i.ImageID, Files: map[string][]byte{}, Modes: map[string]os.FileMode{}}
+	root := filepath.Dir(i.Config)
+	var size int64
+	if root == "/" || root == "/etc" {
+		return errSafe
+	}
+	e := filepath.WalkDir(root, func(path string, d os.DirEntry, e error) error {
+		if e != nil {
+			return e
+		}
+		if d.IsDir() {
+			if d.Name() == ".traffic" || path == i.Queue {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return errSafe
+		}
+		info, e := d.Info()
+		if e != nil || !info.Mode().IsRegular() {
+			return errSafe
+		}
+		if strings.HasSuffix(path, ".log") || strings.HasSuffix(path, ".dat") {
+			return nil
+		}
+		size += info.Size()
+		if size > 32<<20 {
+			return errSafe
+		}
+		b, e := os.ReadFile(path)
+		if e != nil {
+			return e
+		}
+		rel, e := filepath.Rel(root, path)
+		if e != nil {
+			return e
+		}
+		s.Files[rel] = b
+		s.Modes[rel] = info.Mode().Perm()
+		return nil
+	})
+	if e != nil || len(s.Files[filepath.Base(i.Config)]) == 0 {
+		return errSafe
+	}
+	if i.Kind == "shell" {
+		b, e := os.ReadFile(i.Binary)
+		if e != nil || len(b) == 0 {
+			return errSafe
+		}
+		s.Hash = checksum(b)
+		if e = save(filepath.Join(dir, "XrayR"), b, 0600); e != nil {
+			return e
+		}
+	} else {
+		if _, e = run("docker", "image", "tag", i.ImageID, oldTag(id)); e != nil {
+			return e
+		}
+	}
+	v, e := a.vault()
+	if e != nil {
+		return e
+	}
+	nonce := make([]byte, v.NonceSize())
+	if _, e = rand.Read(nonce); e != nil {
+		return e
+	}
+	b, e := json.Marshal(s)
+	if e != nil {
+		return e
+	}
+	return save(filepath.Join(dir, "snapshot"), v.Seal(nonce, nonce, b, []byte(fmt.Sprint(id))), 0600)
+}
+func oldTag(id int64) string { return fmt.Sprintf("metron-backup:job-%d", id) }
+func (a *agent) openBackup(i Instance, id int64) (snapshot, error) {
+	var s snapshot
+	v, e := a.vault()
+	if e != nil {
+		return s, e
+	}
+	b, e := os.ReadFile(filepath.Join(folder(id), "snapshot"))
+	if e != nil || len(b) < v.NonceSize() {
+		return s, errSafe
+	}
+	raw, e := v.Open(nil, b[:v.NonceSize()], b[v.NonceSize():], []byte(fmt.Sprint(id)))
+	if e != nil || json.Unmarshal(raw, &s) != nil || s.Ref != i.Ref || s.Config != i.Config {
+		return s, errSafe
+	}
+	return s, nil
+}
+func getBinary(source, digest string) ([]byte, error) {
+	client := http.Client{Timeout: 100 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) > 4 || req.URL.Scheme != "https" || !strings.HasSuffix(req.URL.Hostname(), ".githubusercontent.com") {
+			return errSafe
+		}
+		return nil
+	}}
+	r, e := client.Get(source)
+	if e != nil {
+		return nil, e
+	}
+	defer r.Body.Close()
+	if r.StatusCode != 200 {
+		return nil, errSafe
+	}
+	raw, e := io.ReadAll(io.LimitReader(r.Body, 128<<20))
+	if e != nil || checksum(raw) != digest {
+		return nil, errSafe
+	}
+	return extract(raw)
+}
+func extract(raw []byte) ([]byte, error) {
+	z, e := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if e != nil {
+		return nil, e
+	}
+	var bin []byte
+	for _, f := range z.File {
+		n := filepath.Base(f.Name)
+		if n != "XrayR" && !strings.HasPrefix(n, "XrayR-linux-") {
+			continue
+		}
+		if bin != nil || f.UncompressedSize64 > 256<<20 || !f.Mode().IsRegular() {
+			return nil, errSafe
+		}
+		r, e := f.Open()
+		if e != nil {
+			return nil, e
+		}
+		bin, e = io.ReadAll(r)
+		r.Close()
+		if e != nil || !bytes.HasPrefix(bin, []byte("\x7fELF")) {
+			return nil, errSafe
+		}
+	}
+	if len(bin) == 0 {
+		return nil, errSafe
+	}
+	return bin, nil
+}
+func allowed(s string, prefixes []string) bool {
+	if strings.Contains(s, "..") || strings.ContainsAny(s, "?#@ \r\n") {
+		return false
+	}
+	for _, p := range prefixes {
+		if len(p) > 5 && strings.HasPrefix(s, p) && (strings.HasSuffix(p, "/") || strings.HasSuffix(p, ":")) {
+			return true
+		}
+	}
+	return false
+}
+func (a *agent) prepare(j Job, i Instance) ([]byte, string, error) {
+	r := j.Release
+	if r.Kind != i.Kind || r.Arch != runtime.GOARCH || !allowed(r.Source, a.Sources) || !regexp.MustCompile("^[a-f0-9]{64}$").MatchString(r.Digest) {
+		return nil, "", errSafe
+	}
+	if i.Kind == "shell" {
+		if !strings.HasPrefix(r.Source, "https://github.com/") || !strings.Contains(r.Source, "/releases/download/") {
+			return nil, "", errSafe
+		}
+		bin, e := getBinary(r.Source, r.Digest)
+		return bin, "", e
+	}
+	if strings.HasPrefix(r.Source, "-") || !strings.Contains(r.Source, ":") {
+		return nil, "", errSafe
+	}
+	image := r.Source + "@sha256:" + r.Digest
+	_, e := run("docker", "pull", image)
+	return nil, image, e
+}
+func compose(i Instance, args ...string) (string, error) {
+	return run("docker", append([]string{"compose", "--project-name", i.Project, "-f", i.Compose}, args...)...)
+}
+func replaceImage(raw []byte, service, expected, image string) ([]byte, error) {
+	var root yaml.Node
+	if yaml.Unmarshal(raw, &root) != nil || len(root.Content) != 1 {
+		return nil, errSafe
+	}
+	n := root.Content[0]
+	for _, k := range []string{"services", service, "image"} {
+		if n.Kind != yaml.MappingNode || len(n.Content)%2 != 0 {
+			return nil, errSafe
+		}
+		var child *yaml.Node
+		for x := 0; x < len(n.Content); x += 2 {
+			if n.Content[x].Value == k {
+				if child != nil {
+					return nil, errSafe
+				}
+				child = n.Content[x+1]
+			}
+		}
+		if child == nil {
+			return nil, errSafe
+		}
+		n = child
+	}
+	if n.Kind != yaml.ScalarNode || n.Value != expected {
+		return nil, errSafe
+	}
+	lines := strings.Split(string(raw), "\n")
+	line := lines[n.Line-1]
+	match := regexp.MustCompile(`^([ \t]+image:\s*)["']?[^ "'#\t]+["']?([ \t]*(?:#.*)?\r?)$`).FindStringSubmatch(line)
+	if match == nil {
+		return nil, errSafe
+	}
+	lines[n.Line-1] = match[1] + image + match[2]
+	return []byte(strings.Join(lines, "\n")), nil
+}
+func apply(i Instance, bin []byte, image string) error {
+	if i.Kind == "shell" {
+		if bin != nil {
+			if e := save(i.Binary, bin, 0755); e != nil {
+				return e
+			}
+		}
+		_, e := run("systemctl", "restart", i.Unit)
+		return e
+	}
+	if image == "" {
+		_, e := run("docker", "restart", "-t", "45", i.Container)
+		return e
+	}
+	b, e := os.ReadFile(i.Compose)
+	if e != nil {
+		return e
+	}
+	st, e := os.Lstat(i.Compose)
+	if e != nil || !st.Mode().IsRegular() {
+		return errSafe
+	}
+	if i.Image != image {
+		changed, e := replaceImage(b, i.Service, i.Image, image)
+		if e != nil {
+			return e
+		}
+		if e = save(i.Compose, changed, st.Mode().Perm()); e != nil {
+			return e
+		}
+	}
+	_, e = compose(i, "up", "-d", "--force-recreate", "--no-build", "--no-deps", "--pull", "never", "--timeout", "45", i.Service)
+	return e
+}
+func (a *agent) restore(i Instance, id int64, config bool) error {
+	s, e := a.openBackup(i, id)
+	if e != nil {
+		return e
+	}
+	var bin []byte
+	image := ""
+	if i.Kind == "shell" {
+		bin, e = os.ReadFile(filepath.Join(folder(id), "XrayR"))
+		if e != nil || checksum(bin) != s.Hash {
+			return errSafe
+		}
+	} else {
+		image = oldTag(id)
+		check, e := run("docker", "image", "inspect", "--format", "{{.Id}}", image)
+		if e != nil || check != s.OldID {
+			return errSafe
+		}
+		var cfg struct {
+			Services map[string]struct {
+				Image string `yaml:"image"`
+			} `yaml:"services"`
+		}
+		if yaml.Unmarshal([]byte(content(i.Compose)), &cfg) != nil {
+			return errSafe
+		}
+		i.Image = cfg.Services[i.Service].Image
+	}
+	if config {
+		root := filepath.Dir(i.Config)
+		for rel, b := range s.Files {
+			path := filepath.Join(root, rel)
+			if !filepath.IsLocal(rel) || strings.Contains(rel, ".traffic") || (i.Queue != "" && strings.HasPrefix(path, i.Queue+"/")) {
+				return errSafe
+			}
+			real, e := filepath.EvalSymlinks(filepath.Dir(path))
+			if e != nil || real != filepath.Dir(path) {
+				return errSafe
+			}
+			if !bytes.Equal([]byte(content(path)), b) {
+				if e := save(path, b, s.Modes[rel]); e != nil {
+					return e
+				}
+			}
+		}
+	}
+	return apply(i, bin, image)
+}
+
+func (a *agent) probe(ids []int) bool {
+	u, e := url.Parse(a.Probe)
+	if e != nil || u.Scheme != "https" || u.Host == "" {
+		return false
+	}
+	for _, id := range ids {
+		p, e := url.Parse(a.Proxies[id])
+		if e != nil || p.Scheme != "socks5" || p.Hostname() != "127.0.0.1" || p.Port() == "" {
+			return false
+		}
+		t := &http.Transport{Proxy: http.ProxyURL(p), DisableKeepAlives: true}
+		c := http.Client{Transport: t, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errSafe }}
+		r, e := c.Get(a.Probe)
+		if e != nil {
+			return false
+		}
+		r.Body.Close()
+		if r.StatusCode < 200 || r.StatusCode >= 300 {
+			return false
+		}
+	}
+	return len(ids) > 0
+}
+
+var verifyWindow = 125 * time.Second
+
+func (a *agent) verify(j *journal) bool {
+	deadline := time.Now().Add(verifyWindow)
+	r := j.Last
+	r.State = "running"
+	r.Detail = "verify"
+	r.Since = time.Now().Unix()
+	for time.Now().Before(deadline) {
+		time.Sleep(5 * time.Second)
+		ack, e := a.report(r)
+		if e != nil || !ack.Healthy {
+			continue
+		}
+		for _, i := range discover(a.Panel) {
+			if i.Ref != j.Old.Ref || !i.Running || !same(i.Nodes, j.Task.Nodes) {
+				continue
+			}
+			if i.Kind == "docker" && j.Old.Settings != i.Settings {
+				continue
+			}
+			if !j.Changed && j.Task.Action == "upgrade" && i.Kind == "docker" && !strings.HasSuffix(i.Image, "@sha256:"+j.Task.Release.Digest) {
+				continue
+			}
+			if a.probe(i.Nodes) {
+				return true
+			}
+		}
+	}
+	return false
+}
+func (a *agent) undo(j *journal) {
+	j.Last.State = "rollback_failed"
+	j.Last.Detail = "rollback"
+	if a.restore(j.Old, j.Task.ID, j.Task.Action == "rollback") == nil {
+		j.Changed = true
+		if a.verify(j) {
+			j.Last.State = "rolled_back"
+			j.Last.Detail = "restored"
+		}
+	}
+}
+func (a *agent) perform(j *journal) {
+	i, job := j.Old, j.Task
+	if job.Action != "upgrade" && job.Action != "restart" && job.Action != "backup" && job.Action != "rollback" {
+		return
+	}
+	j.Last.Detail = "disk"
+	for _, path := range []string{home, filepath.Dir(i.Config)} {
+		var space syscall.Statfs_t
+		if syscall.Statfs(path, &space) != nil || space.Bavail*uint64(space.Bsize) < 512<<20 {
+			return
+		}
+	}
+	j.Last.Detail = "backup"
+	if a.backup(i, job.ID) != nil {
+		return
+	}
+	j.Last.Backup = true
+	if job.Action == "backup" {
+		j.Last.State = "ok"
+		j.Last.Detail = "saved"
+		return
+	}
+	j.Last.Detail = "probe_required"
+	if i.Running && !a.probe(i.Nodes) || !i.Running && (job.Action == "upgrade" || len(a.Proxies) == 0) {
+		return
+	}
+	var bin []byte
+	var image string
+	var e error
+	if job.Action == "upgrade" {
+		j.Last.Detail = "download"
+		a.report(result{Job: job.ID, State: "running", Detail: "download", Backup: true})
+		bin, image, e = a.prepare(job, i)
+		if e != nil {
+			return
+		}
+	}
+	if job.Action == "rollback" {
+		j.Last.Detail = "bad_backup"
+		if _, e := a.openBackup(i, job.Restore); e != nil {
+			return
+		}
+	}
+	j.Last.Detail = "applying"
+	if _, e := a.report(result{Job: job.ID, State: "running", Detail: "applying", Backup: true}); e != nil {
+		return
+	}
+	j.Changed = true
+	j.Last.State = "running"
+	if record("journal", j) != nil {
+		j.Last.State = "failed"
+		return
+	}
+	if job.Action == "rollback" {
+		e = a.restore(i, job.Restore, true)
+	} else {
+		e = apply(i, bin, image)
+	}
+	j.Changed = false
+	if e != nil || !a.verify(j) {
+		a.undo(j)
+		return
+	}
+	j.Last.State = "ok"
+	j.Last.Detail = "healthy"
+}
