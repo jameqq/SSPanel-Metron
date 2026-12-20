@@ -100,3 +100,66 @@ func TestNoArbitraryJob(t *testing.T) {
 		t.Fatal("arbitrary action")
 	}
 }
+func TestAutoProbe(t *testing.T) {
+	a := testAgent(t)
+	pub, key, _ := ed25519.GenerateKey(rand.Reader)
+	a.Server = pub
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p struct {
+			Seq    int64
+			Report result
+		}
+		json.NewDecoder(r.Body).Decode(&p)
+		if p.Report.Detail != "preflight" || !p.Report.Auto || p.Report.Job != 4 {
+			t.Error("wrong preflight")
+		}
+		data, _ := json.Marshal(reply{ID: 7, Seq: p.Seq, Expires: time.Now().Unix() + 90, Healthy: p.Seq >= 2, Connected: p.Seq == 3})
+		json.NewEncoder(w).Encode(map[string]string{"data": base64.StdEncoding.EncodeToString(data), "sig": hex.EncodeToString(ed25519.Sign(key, append([]byte("reply1\n"), data...)))})
+	}))
+	defer srv.Close()
+	a.Panel = srv.URL
+	a.client = srv.Client()
+	j := journal{Task: Job{ID: 4, Action: "upgrade"}, Old: Instance{Nodes: []int{41}, Running: true}}
+	for _, want := range []string{"probe_api", "probe_idle", ""} {
+		if got := a.preflight(&j); got != want {
+			t.Fatalf("wanted %q got %q", want, got)
+		}
+	}
+	a.Probe = "https://probe.invalid"
+	if a.preflight(&j) != "probe_local" || a.Seq != 3 {
+		t.Fatal("manual probe bypass")
+	}
+	j.Old.Running = false
+	if a.preflight(&j) != "probe_offline" {
+		t.Fatal("offline upgrade")
+	}
+}
+
+func TestLegacyCompose(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(root+"/config.yml", []byte("Nodes:\n - PanelType: SSpanel\n   ApiConfig: {ApiHost: 'https://site.invalid', NodeID: 554}\n"), 0600)
+	os.WriteFile(root+"/docker-compose.yml", []byte("services:\n  xrayr:\n    image: example:old\n"), 0600)
+	saved := run
+	defer func() { run = saved }()
+	recreated := false
+	run = func(name string, args ...string) (string, error) {
+		switch name + " " + args[0] {
+		case "docker inspect":
+			return `[{"Config":{"Image":"example:old","Labels":{"com.docker.compose.project":"xrayr-release","com.docker.compose.service":"xrayr","com.docker.compose.project.config_files":"docker-compose.yml","com.docker.compose.project.working_dir":"` + root + `"}},"Mounts":[{"Type":"bind","Source":"` + root + `","Destination":"/etc/XrayR","RW":true}]}]`, nil
+		case "docker compose":
+			return "", errSafe
+		case "docker-compose version":
+			return "1.29.2", nil
+		case "docker-compose --project-directory":
+			s := strings.Join(args, " ")
+			recreated = args[1] == root && strings.Contains(s, "up -d") && strings.Contains(s, "--no-deps") && !strings.Contains(s, "--pull") && args[len(args)-1] == "xrayr"
+			return "", nil
+		}
+		t.Fatal("unexpected command")
+		return "", errSafe
+	}
+	i, ok := inspect("xrayr-release_xrayr_1", "https://site.invalid")
+	if !ok || !i.Safe || !i.LegacyCompose || apply(i, nil, "example:new") != nil || !recreated {
+		t.Fatal("legacy compose")
+	}
+}

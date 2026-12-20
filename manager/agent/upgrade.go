@@ -213,7 +213,12 @@ func (a *agent) prepare(j Job, i Instance) ([]byte, string, error) {
 	return nil, image, e
 }
 func compose(i Instance, args ...string) (string, error) {
-	return run("docker", append([]string{"compose", "--project-name", i.Project, "-f", i.Compose}, args...)...)
+	opts := []string{"--project-directory", filepath.Dir(i.Compose), "--project-name", i.Project, "-f", i.Compose}
+	opts = append(opts, args...)
+	if i.LegacyCompose {
+		return run("docker-compose", opts...)
+	}
+	return run("docker", append([]string{"compose"}, opts...)...)
 }
 func replaceImage(raw []byte, service, expected, image string) ([]byte, error) {
 	var root yaml.Node
@@ -282,7 +287,11 @@ func apply(i Instance, bin []byte, image string) error {
 			return e
 		}
 	}
-	_, e = compose(i, "up", "-d", "--force-recreate", "--no-build", "--no-deps", "--pull", "never", "--timeout", "45", i.Service)
+	args := []string{"up", "-d", "--force-recreate", "--no-build", "--no-deps", "--timeout", "45"}
+	if !i.LegacyCompose {
+		args = append(args, "--pull", "never")
+	}
+	_, e = compose(i, append(args, i.Service)...)
 	return e
 }
 func (a *agent) restore(i Instance, id int64, config bool) error {
@@ -358,18 +367,54 @@ func (a *agent) probe(ids []int) bool {
 	return len(ids) > 0
 }
 
-var verifyWindow = 125 * time.Second
+func (a *agent) automatic() bool { return a.Probe == "" && len(a.Proxies) == 0 }
+
+func (a *agent) preflight(j *journal) string {
+	if !j.Old.Running {
+		if j.Task.Action == "upgrade" || a.automatic() {
+			return "probe_offline"
+		}
+		return ""
+	}
+	if !a.automatic() {
+		if !a.probe(j.Old.Nodes) {
+			return "probe_local"
+		}
+		return ""
+	}
+	ack, err := a.report(result{Job: j.Task.ID, State: "running", Detail: "preflight", Auto: true})
+	if err != nil || !ack.Healthy {
+		return "probe_api"
+	}
+	if !ack.Connected {
+		return "probe_idle"
+	}
+	return ""
+}
+
+var verifyWindow = 210 * time.Second
 
 func (a *agent) verify(j *journal) bool {
 	deadline := time.Now().Add(verifyWindow)
 	r := j.Last
 	r.State = "running"
-	r.Detail = "verify"
-	r.Since = time.Now().Unix()
+	r.Detail = "probe_start"
+	r.Auto = a.automatic()
+	r.Since = 0
 	for time.Now().Before(deadline) {
 		time.Sleep(5 * time.Second)
 		ack, e := a.report(r)
-		if e != nil || !ack.Healthy {
+		if e != nil {
+			continue
+		}
+		if r.Detail == "probe_start" {
+			if ack.Checked > 0 {
+				r.Since = ack.Checked
+				r.Detail = "verify"
+			}
+			continue
+		}
+		if !ack.Healthy || (r.Auto && !ack.Connected) {
 			continue
 		}
 		for _, i := range discover(a.Panel) {
@@ -379,10 +424,19 @@ func (a *agent) verify(j *journal) bool {
 			if i.Kind == "docker" && j.Old.Settings != i.Settings {
 				continue
 			}
-			if !j.Changed && j.Task.Action == "upgrade" && i.Kind == "docker" && !strings.HasSuffix(i.Image, "@sha256:"+j.Task.Release.Digest) {
-				continue
+			if i.Kind == "docker" {
+				if j.Changed && i.ImageID != j.Old.ImageID {
+					continue
+				}
+				if !j.Changed && j.Task.Action == "upgrade" {
+					ref := j.Task.Release.Source + "@sha256:" + j.Task.Release.Digest
+					id, err := run("docker", "image", "inspect", "--format", "{{.Id}}", ref)
+					if err != nil || id == "" || id != i.ImageID {
+						continue
+					}
+				}
 			}
-			if a.probe(i.Nodes) {
+			if r.Auto || a.probe(i.Nodes) {
 				return true
 			}
 		}
@@ -412,6 +466,12 @@ func (a *agent) perform(j *journal) {
 			return
 		}
 	}
+	if job.Action != "backup" {
+		if reason := a.preflight(j); reason != "" {
+			j.Last.Detail = reason
+			return
+		}
+	}
 	j.Last.Detail = "backup"
 	if a.backup(i, job.ID) != nil {
 		return
@@ -420,10 +480,6 @@ func (a *agent) perform(j *journal) {
 	if job.Action == "backup" {
 		j.Last.State = "ok"
 		j.Last.Detail = "saved"
-		return
-	}
-	j.Last.Detail = "probe_required"
-	if i.Running && !a.probe(i.Nodes) || !i.Running && (job.Action == "upgrade" || len(a.Proxies) == 0) {
 		return
 	}
 	var bin []byte

@@ -11,6 +11,7 @@ foreach(explode(';',file_get_contents(__DIR__.'/schema.sql')) as $sql){
 }
 $db->statement('CREATE TEMPORARY TABLE ss_node (id int primary key,parent_node_id int,node_heartbeat int)');
 $db->statement('INSERT INTO ss_node VALUES (41,0,0),(42,0,0),(43,0,0)');
+$db->statement('CREATE TEMPORARY TABLE user_traffic_log (node_id int,u int,d int,log_time int,received_at int,sample_start int,batch_ref binary(16))');
 $server=sodium_crypto_sign_keypair();
 $m=new App\Services\BackendManager($db,sodium_crypto_sign_secretkey($server));
 function ok($v,$msg){if(!$v)throw new Exception($msg);echo 'PASS '.$msg.PHP_EOL;}
@@ -40,11 +41,34 @@ callTest($beat);
 $i=$m->dashboard()['instances'];
 ok(count($i)===2,'multi instance');
 $ids=array_column($i,'id');
+sort($ids);
 $op=['op'=>'backup','ids'=>array_merge($ids,$ids),'request'=>bin2hex(random_bytes(16))];
 $batch=$m->command(1,$op)['id'];
 ok($batch===$m->command(1,$op)['id'] && count($m->dashboard()['jobs'])===2,'batch deduplication');
 $job=callTest($beat)['job'];
 ok(!isset(callTest($beat)['job']),'no duplicate lease');
+$probe=function($detail,$since=0)use($job){
+    return callTest(['report'=>['job'=>$job['id'],'state'=>'running','detail'=>$detail,'since'=>$since,'auto'=>true]]);
+};
+ok(count($job['nodes'])===2,'multi-node probe fixture');
+$now=time();
+ok(empty($probe('preflight')['healthy']),'stale node API');
+$m->run('UPDATE ss_node SET node_heartbeat=?',[$now]);
+$m->run('INSERT INTO user_traffic_log VALUES (41,1,1,?,?,NULL,NULL),(42,1,0,?,?,NULL,NULL),(42,1,1,?,?,?,1)',[$now,$now,$now,$now,$now,$now,$now-800]);
+$p=$probe('preflight');
+ok($p['healthy']&&!$p['connected'],'one way and late batches rejected');
+$m->run('INSERT INTO user_traffic_log VALUES (42,1,1,?,?,?,1)',[$now,$now,$now-10]);
+ok($probe('preflight')['connected'],'every node has fresh traffic');
+$t=$probe('probe_start')['checked'];
+ok($t>=$now&&!$probe('verify',$t)['connected'],'pre-switch traffic rejected');
+sleep(1);
+$n=time();
+$m->run('UPDATE ss_node SET node_heartbeat=?',[$n]);
+$m->run('INSERT INTO user_traffic_log VALUES (41,1,1,?,?,?,1),(42,1,1,?,?,?,1)',[$n,$n,$t,$n,$n,$t-1]);
+ok(!$probe('verify',$t)['connected'],'sample crossing switch rejected');
+$m->run('INSERT INTO user_traffic_log VALUES (42,1,1,?,?,?,1)',[$n,$n,$t]);
+ok($probe('verify',$t)['connected'],'fresh post-switch samples accepted');
+ok(!$probe('verify',$probe('probe_start')['checked'])['connected'],'rollback needs new evidence');
 callTest(['report'=>['job'=>$job['id'],'state'=>'ok','detail'=>'saved','backup'=>true]]);
 ok(!isset(callTest($beat)['job']),'observation window');
 $m->run('UPDATE bm_batch SET ready=0');

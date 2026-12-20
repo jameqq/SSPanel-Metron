@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const version = "1.0.0"
+const version = "1.1.0"
 
 var home = "/var/lib/metron-agent"
 var errSafe = errors.New("safety check failed")
@@ -52,12 +52,14 @@ type result struct {
 	State  string `json:"state"`
 	Detail string `json:"detail"`
 	Backup bool   `json:"backup"`
+	Auto   bool   `json:"auto,omitempty"`
 	Since  int64  `json:"since"`
 }
 type reply struct {
-	ID, Seq, Expires int64
-	Job              *Job
-	Healthy, Fast    bool
+	ID, Seq, Expires         int64
+	Job                      *Job
+	Healthy, Fast, Connected bool
+	Checked                  int64
 }
 type agent struct {
 	identity

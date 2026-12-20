@@ -60,6 +60,7 @@ function modal(op,id=0,ids=[]){
    if(!match.length)item(fields,'p','没有适用于全部所选实例的版本，请按架构及部署方式分别选择。');
    if(op==='schedule')field('due','执行时间（浏览器本地时间）','datetime-local')
   }
+  if(op!=='backup')item(fields,'p','Agent 1.1 默认逐节点检查最近 3 分钟的心跳和双向流量。请保持每条线路有实际访问，切换后会重新验证。已设置本地探针的实例仍使用原探针。');
   item(fields,'p',op==='backup'?'配置备份保存在 VPS 本地。':'操作可能中断连接。先执行第一台，每个实例通过后观察 5 分钟，再处理下一个。失败时暂停。')
  }
  if(op==='revoke')item(fields,'p','撤销 '+d.hosts.find(h=>+h.id===+id).name+' 的身份。已在本机执行的操作仍可能继续。');
@@ -74,7 +75,7 @@ function modal(op,id=0,ids=[]){
    const out=await request(body);
    if(out.code){
     fields.replaceChildren();el('title').textContent='绑定服务器';el('error').textContent='';
-    const cmd="( umask 077 && cd \"$(mktemp -d)\" && curl -fsS "+location.origin+"/manager/install.sh -o install.sh && echo '"+d.installer+"  install.sh' | sha256sum -c - && bash install.sh "+location.origin+" )";
+    const cmd=agentCommand();
     for(const [title,value] of [['在 VPS 执行安装命令',cmd],['按提示输入一次性绑定码，仅显示本次',out.code]]){
      item(fields,'p',title);const box=item(fields,'textarea');box.readOnly=true;box.value=value;
      button(fields,'复制',async ev=>{try{await navigator.clipboard.writeText(value);ev.target.textContent='已复制'}catch{box.select()}})
@@ -88,6 +89,9 @@ function modal(op,id=0,ids=[]){
 }
 el('close').onclick=()=>dialog.close();
 dialog.onclose=()=>{el('fields').replaceChildren();el('form').onsubmit=null};
+function agentCommand(update=false){
+ return "( umask 077 && cd \"$(mktemp -d)\" && curl -fsS "+location.origin+"/manager/install.sh -o install.sh && echo '"+d.installer+"  install.sh' | sha256sum -c - && bash install.sh "+location.origin+(update?" update":"")+" )"
+}
 function card(p,h){
  const c=item(p,'article'),head=item(c,'div',null,'bm-head'),f=info(h);
  item(head,'h3',h.name);item(head,'span',status(h),'status '+(online(h)?'ok':+h.seen?'bad':'idle'));
@@ -102,6 +106,12 @@ function card(p,h){
  }
  const tools=item(c,'div',null,'bm-tools');
  if(!+h.revoked){
+  if(f.agent==='1.0.0'&&d.installer){
+   item(c,'small','自动验证需更新 Agent。请在任务空闲时于原绑定网站复制命令，在 VPS 上执行一次。');
+   button(tools,'复制 Agent 更新命令',async ev=>{
+    try{await navigator.clipboard.writeText(agentCommand(true));ev.target.textContent='已复制'}catch{window.prompt('复制更新命令',agentCommand(true))}
+   })
+  }
   if(+h.seen)button(tools,'查看监控',()=>{tab=6;watch=+h.id;history=[];render();reload()});
   if(tab===1)button(tools,'撤销凭证',()=>modal('revoke',h.id),'danger')
  }
@@ -217,7 +227,7 @@ function render(){
   const row=item(box,'div',null,'bm-line'),head=item(row,'div',null,'bm-head');
   item(head,'h3','#'+j.id+' · '+j.name+' · '+text(j.action));item(head,'span',text(j.state),'status '+(j.state==='ok'?'ok':['pending','running'].includes(j.state)?'idle':'bad'));
   item(row,'p',j.ref+' · 批次 '+j.batch+' '+text(j.batch_state)+' · '+date(j.updated));
-  if(j.detail)item(row,'small',({inventory:'实例检查',backup:'备份检查',probe_required:'需要可用的本机连通性探针',download:'下载与校验',applying:'切换版本',verify:'验证服务',healthy:'验证通过',saved:'已备份',restored:'已恢复',interrupted:'执行中断',bad_backup:'备份无效',rollback:'回滚待核实',accepted:'已领取'})[j.detail]||j.detail);
+  if(j.detail)item(row,'small',({inventory:'实例检查',backup:'备份检查',probe_required:'旧版 Agent 缺少本地探针，请先更新 Agent',preflight:'检查近期心跳和双向流量',probe_api:'面板或节点心跳不可用，未切换',probe_offline:'实例未运行，未切换',probe_local:'本机探针配置不完整或检测失败',probe_idle:'部分节点近 3 分钟无双向流量，未切换。请保持实际访问后再试',probe_start:'等待切换后的新心跳与流量',download:'下载与校验',applying:'切换版本',verify:'验证服务',healthy:'验证通过',saved:'已备份',restored:'已恢复',interrupted:'执行中断',bad_backup:'备份无效',rollback:'回滚待核实',accepted:'已领取'})[j.detail]||j.detail);
   if(tab===5)button(row,'回滚到备份 #'+j.snapshot_id,()=>modal('rollback',+j.snapshot_id,[+j.instance]));
   if(tab===7&&!batches.has(j.batch)&&['active','paused'].includes(j.batch_state)){
    button(row,'取消剩余任务',()=>modal('cancel',j.batch));batches.add(j.batch)

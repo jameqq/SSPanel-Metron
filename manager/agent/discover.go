@@ -21,7 +21,7 @@ type Instance struct {
 	Settings, Queue                                                            string
 	Ref, Kind, Version                                                         string
 	Nodes                                                                      []int
-	Running, Safe                                                              bool
+	Running, Safe, LegacyCompose                                               bool
 	Config, Binary, Unit, Compose, Project, Service, Image, ImageID, Container string
 }
 
@@ -197,8 +197,19 @@ func inspect(name, panel string) (Instance, bool) {
 	if i.Config == "" && !strings.Contains(strings.ToLower(i.Image+" "+name), "xrayr") {
 		return i, false
 	}
+	dir := l["com.docker.compose.project.working_dir"]
+	if i.Compose == "docker-compose.yml" && filepath.IsAbs(dir) {
+		i.Compose = filepath.Join(dir, i.Compose)
+	}
 	i.Nodes, i.Safe = nodes(i.Config, panel)
-	i.Safe = i.Safe && durable && legal.MatchString(i.Project) && legal.MatchString(i.Service) && filepath.IsAbs(i.Compose) && !strings.Contains(i.Compose, ",") && filepath.Dir(i.Compose) == l["com.docker.compose.project.working_dir"]
+	i.Safe = i.Safe && durable && legal.MatchString(i.Project) && legal.MatchString(i.Service) && filepath.IsAbs(i.Compose) && !strings.Contains(i.Compose, ",") && filepath.Dir(i.Compose) == dir
+	if i.Safe {
+		if _, err := run("docker", "compose", "version"); err != nil {
+			_, err = run("docker-compose", "version")
+			i.Safe = err == nil
+			i.LegacyCompose = true
+		}
+	}
 	args := append(r.Config.Entrypoint, r.Config.Cmd...)
 	for k, v := range args {
 		if (v == "--config" || v == "-c" || v == "-config") && (k+1 >= len(args) || args[k+1] != "/etc/XrayR/config.yml") {

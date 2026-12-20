@@ -182,10 +182,25 @@ final class BackendManager
                         $this->run("UPDATE bm_batch SET state=?,ready=? WHERE id=? AND state='active'",[$next,$now+300,$job->batch]);
                         $this->audit(0,$state,$job->id);
                     }
-                    if($note==='verify'){
-                        $nodes=json_decode($job->expected,true);
-                        $beat=$this->one('SELECT MIN(node_heartbeat) beat,COUNT(*) n FROM ss_node WHERE id IN ('.implode(',',array_map('intval',$nodes)).')');
-                        $out['healthy']=(int)$beat->n===count($nodes) && $beat->beat>max((int)$job->issued,(int)($r['since']??0));
+                    if($note==='probe_start')$out['checked']=$now;
+                    if($note==='verify' || $note==='preflight'){
+                        $nodes=array_map('intval',json_decode($job->expected,true));
+                        $this->check(count($nodes)>0);
+                        $ids=implode(',',$nodes);
+                        $since=$note==='preflight'?$now-180:max((int)$job->issued,(int)($r['since']??0));
+                        $beat=$this->one("SELECT COUNT(*) n FROM ss_node WHERE id IN ($ids) AND node_heartbeat>? AND node_heartbeat<=?",[$since,$now]);
+                        $out['healthy']=(int)$beat->n===count($nodes);
+                        if(!empty($r['auto'])){
+                            $out['connected']=false;
+                            if($out['healthy']){
+                                $flow=$this->one("SELECT COUNT(DISTINCT node_id) n FROM user_traffic_log
+                                    WHERE log_time>? AND log_time<=? AND received_at>? AND received_at<=?
+                                    AND node_id IN ($ids) AND u>0 AND d>0
+                                    AND ((sample_start IS NULL AND batch_ref IS NULL AND received_at=log_time)
+                                        OR (sample_start>=? AND sample_start<log_time))",[$since,$now,$since,$now,$since]);
+                                $out['connected']=(int)$flow->n===count($nodes);
+                            }
+                        }
                     }
                 }
                 $this->run('UPDATE bm_host SET seen=? WHERE id=?',[$now,$id]);
