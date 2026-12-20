@@ -184,6 +184,13 @@ function render(){
  }
  const box=item(content,'div',null,'bm-sheet');
  if(tab===3){
+  const sync=d.releaseSync;
+  if(sync){
+   item(box,'h3','GitHub · jameqq/XrayRP');
+   item(box,'p','每 10 分钟同步 Shell 正式版（amd64 / arm64），只登记版本，不自动升级。');
+   const message=sync.error?'暂时无法读取发布记录':sync.conflicts?'校验或版本冲突，已保留原记录':sync.pending?'部分文件尚未就绪，稍后自动重试':d.time-sync.checked>1500?'同步超时，请检查定时任务':'同步正常';
+   item(box,'p',message+' · 最近检查 '+date(sync.checked)+(sync.latest?' · 最新正式版 '+sync.latest:''));
+  }
   item(box,'p','升级锁定到已登记的 SHA-256。下载来源还需通过 VPS 本机策略。');
   for(const r of d.releases){
    const row=item(box,'div',null,'bm-line');item(row,'h3',r.version+' · '+r.channel+' · '+r.kind+' / '+r.arch);item(row,'p',r.source);item(row,'small',r.digest)

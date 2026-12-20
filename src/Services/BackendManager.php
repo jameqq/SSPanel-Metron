@@ -49,6 +49,7 @@ final class BackendManager
             'hosts'=>$this->rows('SELECT id,name,region,expires,seen,revoked,info,writable FROM bm_host ORDER BY id DESC'),
             'instances'=>$this->rows('SELECT i.* FROM bm_instance i JOIN bm_host h ON h.id=i.host AND h.seen=i.seen WHERE h.revoked=0'),
             'releases'=>$this->rows('SELECT * FROM bm_release ORDER BY id DESC'),
+            'releaseSync'=>is_readable($path=__DIR__.'/../../storage/manager/release-sync.json') ? json_decode(file_get_contents($path)) : null,
             'jobs'=>$this->rows('SELECT j.*,b.state batch_state,b.action,b.target,b.ready,h.name,i.ref FROM bm_job j JOIN bm_batch b ON b.id=j.batch JOIN bm_instance i ON i.id=j.instance JOIN bm_host h ON h.id=i.host ORDER BY j.id DESC LIMIT 500'),
             'audit'=>$this->rows('SELECT * FROM bm_audit ORDER BY id DESC LIMIT 150'),
             'schedules'=>$this->rows('SELECT * FROM bm_schedule ORDER BY id DESC LIMIT 100')

@@ -44,6 +44,18 @@ chmod 0640 storage/manager/secret
 
 将 `storage/manager/secret` 单独做加密备份。每分钟由 Web 账户在项目根目录执行 `php manager/console.php tick`，用于定时任务、暂停失联任务、清理七天前的指标与发送告警。不要使用 root 执行定时巡检。新接口禁止 CDN 缓存和浏览器挑战。禁止代理和调试工具记录绑定码、请求正文和管理员密码。
 
+## 同步 GitHub 正式版
+
+在项目根目录以 Web 账户执行 `php manager/console.php sync-releases`。首次导入 jameqq/XrayRP 最新正式发布的 Linux amd64 和 arm64 ZIP。之后每次检查最近十条发布，跳过草稿和预发布。网络失败、校验资料未齐时保留已登记版本，下轮重试。同版本、同架构的来源或摘要有冲突时不覆盖。此操作仅向版本库写入记录，不创建部署任务。Docker 镜像继续按注册表清单摘要单独登记。
+
+在 /etc/cron.d 中配置独立任务，替换账户、路径和 PHP 解释器。更新后从「版本管理」查看最近检查时间。状态文件保存在 `storage/manager/release-sync.json`。停用同步只需要移除这条定时任务。
+
+```cron
+6,16,26,36,46,56 * * * * www cd /path/to/panel && /usr/bin/timeout 180 /usr/bin/php manager/console.php sync-releases >/dev/null
+```
+
+使用 `php manager/sync-test.php` 在临时表中测试真实 GitHub 元数据、重复运行、文件缺失及重试、校验冲突和任务隔离。需要服务器可访问 GitHub API 与 Release 文件。
+
 ## 首次绑定
 
 1. 在后台「节点 → VPS 运维中心 → 添加服务器」填写名称与地区。使用与 XrayR 配置内 ApiHost 一致的 HTTPS 域名。复制安装命令，绑定码只在终端提示时输入。

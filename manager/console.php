@@ -5,6 +5,11 @@ App\Services\Boot::bootDb();
 $db=(new App\Models\Node)->getConnection();
 $db->disableQueryLog();
 $dir=getcwd().'/storage/manager';
+if (($argv[1]??'')==='sync-releases'){
+    require __DIR__.'/sync-releases.php';
+    bmSyncRun(App\Services\BackendManager::open(),$dir);
+    exit;
+}
 if (($argv[1]??'')==='migrate'){
     if(!extension_loaded('sodium'))throw new RuntimeException('sodium required');
     foreach(explode(';',file_get_contents(__DIR__.'/schema.sql')) as $sql)if(trim($sql)!=='')$db->statement($sql);
