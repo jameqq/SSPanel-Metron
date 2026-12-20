@@ -2,7 +2,7 @@
 'use strict';
 const el=id=>document.getElementById('bm-'+id), content=el('content'), dialog=el('dialog');
 const tabs=['运维总览','服务器','实例管理','版本管理','批量升级','备份回滚','实时监控','任务日志','自动升级'];
-const labels={bind:'添加服务器',revoke:'撤销凭证',release:'登记版本',restart:'重启',upgrade:'升级',backup:'备份',rollback:'回滚',cancel:'取消剩余任务',schedule:'定时升级',unschedule:'取消计划',pending:'等待中',active:'进行中',ok:'成功',failed:'失败',paused:'已暂停',running:'执行中',unknown:'失联待核实',rollback_failed:'回滚未通过',rolled_back:'已回滚',complete:'已完成',submitted:'已提交',cancelled:'已取消',registered:'注册成功',denied:'验证失败',inventory_changed:'实例变更',schedule_failed:'定时任务失败'};
+const labels={probe_ok:'主动验证通过 · 任务',probe_failed:'主动验证失败 · 任务',bind:'添加服务器',revoke:'撤销凭证',release:'登记版本',restart:'重启',upgrade:'升级',backup:'备份',rollback:'回滚',cancel:'取消剩余任务',schedule:'定时升级',unschedule:'取消计划',pending:'等待中',active:'进行中',ok:'成功',failed:'失败',paused:'已暂停',running:'执行中',unknown:'失联待核实',rollback_failed:'回滚未通过',rolled_back:'已回滚',complete:'已完成',submitted:'已提交',cancelled:'已取消',registered:'注册成功',denied:'验证失败',inventory_changed:'实例变更',schedule_failed:'定时任务失败'};
 let d,tab=0,query='',group='',kind='',watch=0,history=[],busy=false;
 const chosen=new Set();
 function item(p,tag,text,cls){
@@ -60,7 +60,7 @@ function modal(op,id=0,ids=[]){
    if(!match.length)item(fields,'p','没有适用于全部所选实例的版本，请按架构及部署方式分别选择。');
    if(op==='schedule')field('due','执行时间（浏览器本地时间）','datetime-local')
   }
-  if(op!=='backup')item(fields,'p','Agent 1.1 默认逐节点检查最近 3 分钟的心跳和双向流量。请保持每条线路有实际访问，切换后会重新验证。已设置本地探针的实例仍使用原探针。');
+  if(op!=='backup')item(fields,'p','逐节点检查最近 3 分钟的心跳和双向流量，空闲线路由面板测试账号主动验证。切换后重新检查。已配置本机探针的实例沿用原设置。');
   item(fields,'p',op==='backup'?'配置备份保存在 VPS 本地。':'操作可能中断连接。先执行第一台，每个实例通过后观察 5 分钟，再处理下一个。失败时暂停。')
  }
  if(op==='revoke')item(fields,'p','撤销 '+d.hosts.find(h=>+h.id===+id).name+' 的身份。已在本机执行的操作仍可能继续。');
@@ -227,7 +227,7 @@ function render(){
   const row=item(box,'div',null,'bm-line'),head=item(row,'div',null,'bm-head');
   item(head,'h3','#'+j.id+' · '+j.name+' · '+text(j.action));item(head,'span',text(j.state),'status '+(j.state==='ok'?'ok':['pending','running'].includes(j.state)?'idle':'bad'));
   item(row,'p',j.ref+' · 批次 '+j.batch+' '+text(j.batch_state)+' · '+date(j.updated));
-  if(j.detail)item(row,'small',({inventory:'实例检查',backup:'备份检查',probe_required:'旧版 Agent 缺少本地探针，请先更新 Agent',preflight:'检查近期心跳和双向流量',probe_api:'面板或节点心跳不可用，未切换',probe_offline:'实例未运行，未切换',probe_local:'本机探针配置不完整或检测失败',probe_idle:'部分节点近 3 分钟无双向流量，未切换。请保持实际访问后再试',probe_start:'等待切换后的新心跳与流量',download:'下载与校验',applying:'切换版本',verify:'验证服务',healthy:'验证通过',saved:'已备份',restored:'已恢复',interrupted:'执行中断',bad_backup:'备份无效',rollback:'回滚待核实',accepted:'已领取'})[j.detail]||j.detail);
+  if(j.detail)item(row,'small',({inventory:'实例检查',backup:'备份检查',probe_required:'旧版 Agent 缺少本地探针，请先更新 Agent',preflight:'检查近期心跳和双向流量',probe_api:'面板或节点心跳不可用，未切换',probe_offline:'实例未运行，未切换',probe_local:'本机探针配置不完整或检测失败',probe_idle:'空闲节点未通过主动验证，未切换。请检查测试账号权限和线路连通性',probe_start:'等待切换后的新心跳与流量',download:'下载与校验',applying:'切换版本',verify:'验证服务',healthy:'验证通过',saved:'已备份',restored:'已恢复',interrupted:'执行中断',bad_backup:'备份无效',rollback:'回滚待核实',accepted:'已领取'})[j.detail]||j.detail);
   if(tab===5)button(row,'回滚到备份 #'+j.snapshot_id,()=>modal('rollback',+j.snapshot_id,[+j.instance]));
   if(tab===7&&!batches.has(j.batch)&&['active','paused'].includes(j.batch_state)){
    button(row,'取消剩余任务',()=>modal('cancel',j.batch));batches.add(j.batch)

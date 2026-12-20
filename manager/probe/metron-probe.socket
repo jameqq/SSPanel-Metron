@@ -1,0 +1,13 @@
+[Unit]
+Description=Metron on-demand node checks
+
+[Socket]
+ListenStream=/www/wwwroot/SSPanel-Metron/storage/manager/probe.sock
+SocketUser=www
+SocketMode=0600
+Accept=yes
+MaxConnections=3
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

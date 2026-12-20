@@ -5,14 +5,18 @@ final class BackendManager
 {
     private $db;
     private $key;
-    public function __construct($db, $key)
+    private $probeUser;
+    public function __construct($db, $key, $probeUser=0)
     {
         $this->db=$db;
         $this->key=$key;
+        $this->probeUser=(int)$probeUser;
     }
     public static function open()
     {
-        return new self((new \App\Models\Node)->getConnection(), file_get_contents(__DIR__.'/../../storage/manager/secret'));
+        $dir=__DIR__.'/../../storage/manager/';
+        $user=is_file($dir.'probe-user')?trim(file_get_contents($dir.'probe-user')):'';
+        return new self((new \App\Models\Node)->getConnection(),file_get_contents($dir.'secret'),ctype_digit($user)?$user:0);
     }
     public function check($ok, $msg='请求未通过验证')
     {
@@ -193,12 +197,16 @@ final class BackendManager
                         if(!empty($r['auto'])){
                             $out['connected']=false;
                             if($out['healthy']){
-                                $flow=$this->one("SELECT COUNT(DISTINCT node_id) n FROM user_traffic_log
+                                $flow=$this->rows("SELECT DISTINCT node_id FROM user_traffic_log
                                     WHERE log_time>? AND log_time<=? AND received_at>? AND received_at<=?
-                                    AND node_id IN ($ids) AND u>0 AND d>0
+                                    AND node_id IN ($ids) AND u>0 AND d>0 AND user_id<>?
                                     AND ((sample_start IS NULL AND batch_ref IS NULL AND received_at=log_time)
-                                        OR (sample_start>=? AND sample_start<log_time))",[$since,$now,$since,$now,$since]);
-                                $out['connected']=(int)$flow->n===count($nodes);
+                                        OR (sample_start>=? AND sample_start<log_time))",[$since,$now,$since,$now,$this->probeUser,$since]);
+                                $idle=array_values(array_diff($nodes,array_column($flow,'node_id')));
+                                $out['connected']=!$idle;
+                                if($idle && $this->probeUser && $state==='running'){
+                                    $out['_probe']=[(int)$job->id,$idle];
+                                }
                             }
                         }
                     }
@@ -244,6 +252,19 @@ final class BackendManager
                 'release'=>$this->one('SELECT kind,arch,source,digest,version FROM bm_release WHERE id=?',[$job->target])];
             return $out;
         });
+        // Never wait for an external connection while holding host and job locks.
+        if(isset($out['_probe'])){
+            list($jobId,$idle)=$out['_probe'];
+            unset($out['_probe']);
+            $socket=@stream_socket_client('unix://'.__DIR__.'/../../storage/manager/probe.sock',$errno,$error,0.4);
+            if($socket){
+                stream_set_timeout($socket,8);
+                fwrite($socket,json_encode([$jobId,$idle])."\n");
+                $out['connected']=fgets($socket,8)==="OK\n";
+                fclose($socket);
+            }
+            $this->audit(0,$out['connected']?'probe_ok':'probe_failed',$jobId);
+        }
         $data=json_encode($out,JSON_UNESCAPED_SLASHES);
         return ['data'=>base64_encode($data),'sig'=>bin2hex(sodium_crypto_sign_detached("reply1\n".$data,$this->key))];
     }

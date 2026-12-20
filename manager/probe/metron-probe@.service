@@ -1,0 +1,22 @@
+[Unit]
+Description=Check idle Metron nodes
+
+[Service]
+User=www
+Group=www
+WorkingDirectory=/www/wwwroot/SSPanel-Metron
+ExecStart=/usr/bin/php -d opcache.enable_cli=0 -d opcache.lockfile_path=/run/metron-check -d disable_functions=exec,system,passthru,shell_exec,popen,pcntl_exec -d display_errors=0 -d log_errors=0 manager/probe/check.php
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+RuntimeMaxSec=10
+TimeoutStopSec=1
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+Environment=TMPDIR=/run/metron-check
+TemporaryFileSystem=/run/metron-check:mode=1777,rw,nosuid,nodev,noexec,size=16M
+MemoryMax=192M
