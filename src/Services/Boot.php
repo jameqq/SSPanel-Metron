@@ -37,6 +37,8 @@ class Boot
         $capsule->bootEloquent();
 
         View::$connection = $capsule->getDatabaseManager();
-        $capsule->getDatabaseManager()->connection('default')->enableQueryLog();
+        if (PHP_SAPI === 'cli' && getenv('SSPANEL_QUERY_LOG') === '1') {
+            $capsule->getDatabaseManager()->connection('default')->enableQueryLog();
+        }
     }
 }

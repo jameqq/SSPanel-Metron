@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use Firebase\JWT\JWT as JwtClient;
-use Firebase\JWT\Key;
 
 class Jwt
 {
@@ -14,16 +13,16 @@ class Jwt
 
     public static function encode($input)
     {
-        return JwtClient::encode($input, self::getKey(), 'HS256');
+        return JwtClient::encode($input, self::getKey());
     }
 
     public static function encode_withkey($input, $key)
     {
-        return JwtClient::encode($input, $key, 'HS256');
+        return JwtClient::encode($input, $key);
     }
 
     public static function decodeArray($input)
     {
-        return JwtClient::decode($input, new Key(self::getKey(), 'HS256'));
+        return JWT::decode($input, self::getKey(), array('HS256'));
     }
 }

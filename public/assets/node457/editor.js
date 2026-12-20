@@ -1,0 +1,47 @@
+(()=>{
+const $=id=>document.getElementById(id),editor=$('op-editor'),grid=editor.querySelector('.op-grid'),server=$('server'),sort=$('sort'),out=$('op-result');
+const labels={host:'HTTP Host',path:'路径',mode:'XHTTP 模式',extra:'XHTTP extra',sni:'SNI',servicename:'gRPC 服务名',security:'安全层',flow:'流控',publicKey:'REALITY 公钥',shortId:'短 ID',fp:'客户端指纹',encryption:'VLESS Encryption',ech:'ECH',relayserver:'中转地址',outside_port:'对外端口',port:'端口',alpn:'ALPN',obfs:'混淆',obfs_password:'混淆密码',upmbps:'上传 Mbps',downmbps:'下载 Mbps',insecure:'跳过证书校验 0/1',congestion_control:'拥塞控制',udp_relay_mode:'UDP 转发模式',zero_rtt_handshake:'0-RTT 0/1'};
+function load(){
+ grid.replaceChildren();out.hidden=true;
+ const v=+sort.value,tcp=v===15,parts=server.value.split(';'),first=tcp?5:1;
+ const supported=v>=15&&v<=18;
+ $('op-guide').textContent=supported?'保留原地址中的其他参数。多项参数使用 | 分隔。':'结构化编辑支持 VLESS、Hysteria2、TUIC 和 AnyTLS。';
+ $('op-preview').disabled=!supported;if(!supported)return;
+ function field(title,value,set){
+ const l=document.createElement('label'),i=document.createElement('input');
+ l.textContent=title;i.value=value||'';i.autocomplete='off';
+ i.oninput=()=>{
+ const val=i.value.trim();out.hidden=true;
+ const invalid=val.includes(';')||val.includes('|');i.setCustomValidity(invalid?'不能包含分号或竖线':'');
+ if(invalid)i.reportValidity();
+ if(invalid)return;
+ set(val);
+ if(tcp){if(!parts[1])parts[1]='443';if(!parts[2])parts[2]='0';if(!parts[3])parts[3]='tcp';if(!parts[4])parts[4]='none'}
+ server.value=parts.join(';');server.dispatchEvent(new Event('change',{bubbles:true}));
+ };
+ l.append(i);grid.append(l);
+ }
+ field('服务器',parts[0],x=>parts[0]=x);
+ if(tcp){field('端口',parts[1]||443,x=>parts[1]=x);field('传输协议',parts[3]||'tcp',x=>parts[3]=x);field('TLS / 伪装',parts[4]||'none',x=>parts[4]=x)}
+ const keys=tcp?'host path mode extra servicename security flow publicKey shortId fp encryption':'port insecure '+(v===16?'obfs obfs_password upmbps downmbps':v===17?'congestion_control udp_relay_mode zero_rtt_handshake':'');
+ for(const k of (keys+' sni alpn ech relayserver outside_port').split(' ').filter(Boolean)){
+ let idx=first,val='';
+ for(let j=first;j<parts.length;j++)for(const kv of parts[j].split('|'))if(kv.startsWith(k+'=')){idx=j;val=kv.slice(k.length+1)}
+ field(labels[k],val,x=>{
+ const opts=(parts[idx]||'').split('|').filter(y=>y&&!y.startsWith(k+'='));
+ if(x)opts.push(k+'='+x);parts[idx]=opts.join('|');
+ });
+ }
+}
+editor.ontoggle=()=>{if(editor.open)load()};
+sort.addEventListener('change',load);server.addEventListener('input',load);
+$('op-config').oninput=()=>out.hidden=true;
+$('op-preview').onclick=async()=>{
+ out.hidden=false;out.textContent='正在验证…';
+ const body=new URLSearchParams({sort:sort.value,server:server.value,custom_config:$('op-config').value});
+ try{
+ const r=await fetch('/admin/node/preview',{method:'POST',headers:{'X-Requested-With':'XMLHttpRequest'},body});
+ const data=await r.json();out.textContent=data.ret?JSON.stringify(data.preview,null,2):data.msg;
+ }catch{out.textContent='预览失败，请检查配置或登录状态。'}
+};
+})();

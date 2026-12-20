@@ -94,7 +94,7 @@ class Analytics
 
     public function getTotalNodes()
     {
-        return Node::where('node_heartbeat', '>', 0)->where(
+        return Node::where('parent_node_id', 0)->where('node_heartbeat', '>', 0)->where(
             static function ($query) {
                 $query->Where('sort', '=', 0)
                     ->orWhere('sort', '=', 1)
@@ -109,7 +109,7 @@ class Analytics
 
     public function getAliveNodes()
     {
-        return Node::where(
+        return Node::where('parent_node_id', 0)->where(
             static function ($query) {
                 $query->Where('sort', '=', 0)
                     ->orWhere('sort', '=', 1)

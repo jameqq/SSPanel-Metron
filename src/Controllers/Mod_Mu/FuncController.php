@@ -32,7 +32,7 @@ class FuncController extends BaseController
             'ret' => 1,
             'data' => $rules
         ];
-        return $this->echoJson($response, $res);
+        return $this->syncJson($request, $response, $res);
     }
 
     public function get_dis_node_info($nodeid)

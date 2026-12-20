@@ -1,0 +1,113 @@
+<?php
+// systemd passes a private Unix socket on stdin/stdout. No credentials on the wire.
+if(PHP_SAPI!=='cli')exit(1);
+umask(0077);
+require 'app/predefine.php';require 'vendor/autoload.php';require 'config/.config.php';require 'app/envload.php';require 'config/.metron_setting.php';
+App\Services\Boot::bootDb();
+
+function xhttpConfig($p)
+{
+    $stream=['network'=>'xhttp','security'=>'none','xhttpSettings'=>$p['xhttp-opts']];
+    $tls=['serverName'=>$p['servername']??$p['server'],'fingerprint'=>$p['client-fingerprint']??'chrome'];
+    if(isset($p['reality-opts'])){
+        $stream['security']='reality';
+        $stream['realitySettings']=$tls+['publicKey'=>$p['reality-opts']['public-key'],'shortId'=>$p['reality-opts']['short-id']];
+    }elseif(!empty($p['tls'])){
+        $stream['security']='tls';
+        if(!empty($p['alpn']))$tls['alpn']=$p['alpn'];
+        $stream['tlsSettings']=$tls;
+    }
+    $user=['id'=>$p['uuid'],'flow'=>$p['flow'],'encryption'=>$p['encryption']??'none'];
+    $server=['address'=>$p['server'],'port'=>(int)$p['port'],'users'=>[$user]];
+    return ['log'=>['loglevel'=>'none'],'outbounds'=>[['protocol'=>'vless','settings'=>['vnext'=>[$server]],'streamSettings'=>$stream]]];
+}
+
+function checkMeta($proxies)
+{
+    $dir=sys_get_temp_dir().'/metron-'.bin2hex(random_bytes(12));
+    if(!mkdir($dir,0700))return false;
+    $proc=null;
+    try{
+        $config=['proxies'=>$proxies,'rules'=>['MATCH,REJECT'],'log-level'=>'silent'];
+        if(!file_put_contents($dir.'/config',json_encode($config,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)))return false;
+        $proc=proc_open(['/opt/metron-probe/mihomo','-d',$dir,'-f',$dir.'/config','-ext-ctl-unix',$dir.'/s'],
+            [['file','/dev/null','r'],['file','/dev/null','w'],['file','/dev/null','w']],$pipes,$dir,['HOME'=>$dir]);
+        if(!$proc)return false;
+        for($i=0;$i<60 && !file_exists($dir.'/s');$i++)usleep(15000);
+        if(!file_exists($dir.'/s'))return false;
+        $pool=curl_multi_init();
+        $list=[];
+        foreach($proxies as $proxy){
+            $c=curl_init('http://localhost/proxies/'.$proxy['name'].'/delay?timeout=5400&url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204&expected=204');
+            curl_setopt_array($c,[CURLOPT_UNIX_SOCKET_PATH=>$dir.'/s',CURLOPT_PROXY=>'',CURLOPT_TIMEOUT_MS=>5800,CURLOPT_RETURNTRANSFER=>true]);
+            if(curl_multi_add_handle($pool,$c)!==CURLM_OK)return false;
+            $list[]=$c;
+        }
+        do{
+            if(curl_multi_exec($pool,$active)!==CURLM_OK)return false;
+            if($active && curl_multi_select($pool,0.1)===-1)usleep(10000);
+        }while($active);
+        foreach($list as $c){
+            $response=json_decode(curl_multi_getcontent($c),true);
+            if(curl_errno($c)||curl_getinfo($c,CURLINFO_RESPONSE_CODE)!==200||empty($response['delay']))return false;
+        }
+        return true;
+    }finally{
+        if($proc){proc_terminate($proc);proc_close($proc);}
+        foreach(glob($dir.'/*') as $path)unlink($path);
+        rmdir($dir);
+    }
+}
+
+function checkNodes($ids)
+{
+    $uid=trim(file_get_contents('storage/manager/probe-user'));
+    if(!ctype_digit($uid)||!$ids||count($ids)>32)return false;
+    $user=App\Models\User::find((int)$uid);
+    if(!$user||!$user->enable||$user->is_admin||$user->is_multi_user||strtotime($user->expire_in)<=time()
+        ||strtotime($user->class_expire)<=time()||$user->transfer_enable<=$user->u+$user->d)return false;
+    $methods=[1=>'getSS2022Item',11=>'getV2RayItem',12=>'getV2RayItem',14=>'getTrojanItem',15=>'getV2RayItem',16=>'getHysteria2Item',18=>'getAnyTlsItem'];
+    $meta=$xhttp=[];
+    foreach($ids as $id){
+        $n=App\Models\Node::find($id);
+        if(!$n||$n->type!=1||$n->parent_node_id||$n->node_class>$user->class||($n->node_group && $n->node_group!=$user->node_group))return false;
+        $method=$methods[$n->sort]??null;
+        if(!$method||!($item=$n->$method($user)))return false;
+        $p=App\Utils\AppURI::getClashMetaURI($item);
+        if(!$p||!empty($p['skip-cert-verify']))return false;
+        $p['name']='node-'.(int)$id;
+        if(($p['network']??'')==='xhttp'){
+            if($p['type']!=='vless'||!empty($item['extra'])||!empty($item['ech']))return false;
+            $xhttp[]=xhttpConfig($p);
+        }else $meta[]=$p;
+    }
+    if(!$xhttp)return checkMeta($meta);
+    $json=json_encode($xhttp,JSON_THROW_ON_ERROR);
+    $proc=proc_open(['/opt/metron-probe/xhttp'],[['pipe','r'],['file','/dev/null','w'],['file','/dev/null','w']],$pipes,null,[]);
+    if(!$proc)return false;
+    $written=fwrite($pipes[0],$json);
+    fclose($pipes[0]);
+    $other=!$meta||checkMeta($meta);
+    return proc_close($proc)===0 && $written===strlen($json) && $other;
+}
+
+function requestedNodes()
+{
+    $request=json_decode(fgets(STDIN,4096),true);
+    if(!is_array($request)||count($request)!==2)return [];
+    list($job,$ids)=$request;
+    if(!is_int($job)||!is_array($ids)||!$ids||array_filter($ids,'is_int')!==$ids)return [];
+    $db=(new App\Models\Node)->getConnection();
+    $rows=$db->select("SELECT j.expected FROM bm_job j JOIN bm_batch b ON j.batch=b.id
+        JOIN bm_instance i ON i.id=j.instance JOIN bm_host h ON h.id=i.host
+        WHERE j.id=? AND j.state='running' AND j.detail IN ('preflight','verify') AND j.updated>=?
+        AND b.action IN ('upgrade','restart','rollback') AND h.revoked=0 AND h.writable=1",[$job,time()-10]);
+    if(!$rows||array_diff($ids,json_decode($rows[0]->expected,true)))return [];
+    return array_unique($ids);
+}
+
+try{
+    $ids=($argv[1]??'')==='--check'?array_map('intval',array_slice($argv,2)):requestedNodes();
+    $ok=checkNodes($ids);
+}catch(Throwable $e){$ok=false;}
+echo $ok?"OK\n":"FAIL\n";

@@ -104,6 +104,7 @@ return function (SlimApp $app) {
         $this->post('/unblock',                 App\Controllers\UserController::class . ':Unblock');
         $this->get('/bought',                   App\Controllers\UserController::class . ':bought');
         $this->delete('/bought',                App\Controllers\UserController::class . ':deleteBoughtGet');
+        $this->get('/usage-summary', App\Controllers\UserController::class . ':usageSummary');
         $this->get('/url_reset',                App\Controllers\UserController::class . ':resetURL');
         $this->get('/inviteurl_reset',          App\Controllers\UserController::class . ':resetInviteURL');
 
@@ -191,6 +192,8 @@ return function (SlimApp $app) {
         $this->post('/token/{token}',   App\Controllers\PasswordController::class . ':handleToken');
     })->add(new Guest());
 
+    $app->post('/api/agent/v1/exchange', App\Controllers\AgentController::class . ':exchange');
+
     // Admin
     $app->group('/admin', function () {
         $this->get('',                          App\Controllers\AdminController::class . ':index');
@@ -198,11 +201,19 @@ return function (SlimApp $app) {
 
         $this->get('/trafficlog',               App\Controllers\AdminController::class . ':trafficLog');
         $this->post('/trafficlog/ajax',         App\Controllers\AdminController::class . ':ajax_trafficLog');
+        $this->get('/backend', App\Controllers\Admin\BackendController::class . ':page');
+        $this->map(['GET','POST'], '/backend/data', App\Controllers\Admin\BackendController::class . ':data');
         // Node Mange
         $this->get('/node',                     App\Controllers\Admin\NodeController::class . ':index');
 
         $this->get('/node/create',              App\Controllers\Admin\NodeController::class . ':create');
         $this->post('/node',                    App\Controllers\Admin\NodeController::class . ':add');
+        $this->get('/ops/overview', App\Controllers\AdminController::class . ':review');
+        $this->get('/ops/account/{id:[0-9]+}', App\Controllers\AdminController::class . ':review');
+        $this->get('/node/health', App\Controllers\Admin\NodeController::class . ':health');
+        $this->post('/node/bulk', App\Controllers\Admin\NodeController::class . ':bulk');
+        $this->post('/node/preview', App\Controllers\Admin\NodeController::class . ':preview');
+        $this->post('/node/{id}/entry-check', App\Controllers\Admin\NodeController::class . ':entryCheck');
         $this->post('/node/copy',               App\Controllers\Admin\NodeController::class . ':copy');
         $this->get('/node/{id}/edit',           App\Controllers\Admin\NodeController::class . ':edit');
         $this->put('/node/{id}',                App\Controllers\Admin\NodeController::class . ':update');
@@ -404,6 +415,7 @@ return function (SlimApp $app) {
         $this->get('/nodes/{id}/info',      App\Controllers\Mod_Mu\NodeController::class . ':get_info');
         $this->get('/users',                App\Controllers\Mod_Mu\UserController::class . ':index');
         $this->post('/users/traffic',       App\Controllers\Mod_Mu\UserController::class . ':addTraffic');
+        $this->post('/users/traffic-v2',       App\Controllers\Mod_Mu\UserController::class . ':addTrafficV2');
         $this->post('/users/aliveip',       App\Controllers\Mod_Mu\UserController::class . ':addAliveIp');
         $this->post('/users/detectlog',     App\Controllers\Mod_Mu\UserController::class . ':addDetectLog');
         $this->post('/nodes/{id}/info',     App\Controllers\Mod_Mu\NodeController::class . ':info');

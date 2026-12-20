@@ -12,7 +12,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">商品信息</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="name">名称</label>
                                 <input class="form-control maxwidth-edit" id="name" type="text" value="{$shop->name}">
@@ -39,7 +40,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">套餐流量</h2>
 
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="bandwidth">流量（GB）</label>
@@ -64,7 +66,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">购买数量</h2>
 
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="limitamount">限制购买总数量 (该套餐当前已有 {$shop->limitamount(true)} 份在用)</label>
@@ -79,7 +82,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">叠加包设置</h2>
                             {$content = json_decode($shop->content)}
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="traffic-package-min">最低可购买用户等级</label>
@@ -112,7 +116,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">账户与群组</h2>
 
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="expire">账户有效期天数</label>
@@ -130,7 +135,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">用户等级</h2>
 
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="class">等级</label>
@@ -149,7 +155,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">流量重置规则</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="reset_exp">多少天内</label>
                                 <input class="form-control maxwidth-edit" id="reset_exp" type="number"
@@ -175,7 +182,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">速度与设备限制</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="speedlimit">端口限速</label>
                                 <input class="form-control maxwidth-edit" id="speedlimit" type="number"
@@ -194,7 +202,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">服务说明</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="content_extra">服务支持</label>
                                 <input class="form-control maxwidth-edit" id="content_extra" type="text"

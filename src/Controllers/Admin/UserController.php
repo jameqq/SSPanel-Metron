@@ -88,23 +88,24 @@ class UserController extends AdminController
         if (!$email){
             $res['ret'] = 0;
             $res['msg'] = '邮箱不能为空';
-            return $response->getBody()->write(json_encode($res));
+            return $response->withJson($res);
         }
         $money   = (int) trim($request->getParam('userMoney'));
         $shop_id = (int) $request->getParam('userShop');
 
-        // not really user input
-        //if (!Check::isEmailLegal($email)) {
-        //    $res['ret'] = 0;
-        //   $res['msg'] = '邮箱无效';
-        //   return $response->getBody()->write(json_encode($res));
-        //}
+        $shop = $shop_id > 0 ? Shop::find($shop_id) : null;
+        if ($shop_id > 0 && !$shop) {
+            return $response->withJson(['ret'=>0, 'msg'=>'套餐不存在，未创建账号']);
+        }
+        if (trim((string)$request->getParam('passwd')) === '') {
+            return $response->withJson(['ret'=>0, 'msg'=>'请填写用户密码']);
+        }
         // check email
         $user = User::where('email', $email)->first();
         if ($user != null) {
             $res['ret'] = 0;
             $res['msg'] = '邮箱已经被注册了';
-            return $response->getBody()->write(json_encode($res));
+            return $response->withJson($res);
         }
         // do reg user
         $passwd = $request->getParam('passwd');
@@ -131,12 +132,16 @@ class UserController extends AdminController
         $user->auto_reset_day       = $_ENV['reg_auto_reset_day'];
         $user->auto_reset_bandwidth = $_ENV['reg_auto_reset_bandwidth'];
         $user->money                = ($money != -1 ? $money : 0);
-        $user->class_expire         = date('Y-m-d H:i:s', time() + (int) Config::getconfig('Register.string.defaultClass_expire') * 3600);
+        $created = time();
+        $user->reg_date = date('Y-m-d H:i:s', $created);
+        $days = $shop && !$shop->traffic_package() ? (int)$shop->class_expire() : 0;
+        $duration = $days > 0 ? $days * 86400 : (int)Config::getconfig('Register.string.defaultClass_expire') * 3600;
+        $expires = date('Y-m-d H:i:s', $created + $duration);
+        $user->class_expire = $expires;
+        $user->expire_in = $expires;
         $user->class                = (int) Config::getconfig('Register.string.defaultClass');
         $user->node_connector       = (int) Config::getconfig('Register.string.defaultConn');
         $user->node_speedlimit      = (int) Config::getconfig('Register.string.defaultSpeedlimit');
-        $user->expire_in            = date('Y-m-d H:i:s', time() + (int) Config::getconfig('Register.string.defaultExpire_in') * 86400);
-        $user->reg_date             = date('Y-m-d H:i:s');
         $user->reg_ip               = $_SERVER['REMOTE_ADDR'];
         $user->plan                 = 'A';
         $user->theme                = $_ENV['theme'];
@@ -151,44 +156,33 @@ class UserController extends AdminController
 
         $user->ga_token = $secret;
         $user->ga_enable = 0;
-        if ($user->save()) {
-            $res['ret']         = 1;
-            $res['msg']         = '新用户注册成功 用户名: ' . $email . ' 随机初始密码: ' . $pass;
-            $res['email_error'] = 'success';
-            if ($shop_id > 0) {
-                $shop = Shop::find($shop_id);
-                if ($shop != null) {
-                    \App\Metron\Metron::bought_usedd($user, 1, 0);
-                    $bought           = new Bought();
-                    $bought->userid   = $user->id;
-                    $bought->shopid   = $shop->id;
-                    $bought->datetime = time();
-                    $bought->renew    = 0;
-                    $bought->coupon   = '';
-                    $bought->price    = $shop->price;
-                    $bought->usedd    = 1;
-                    $bought->save();
-                    $shop->buy($user);
-                } else {
-                    $res['msg'] .= '<br/>但是套餐添加失败了，原因是套餐不存在';
+        $user->getConnection()->transaction(static function () use ($user,$shop,$expires,$created) {
+            if (!$user->save()) throw new \RuntimeException('Account creation failed');
+            if ($shop) {
+                $bought = new Bought();
+                $bought->userid = $user->id;
+                $bought->shopid = $shop->id;
+                $bought->datetime = $created;
+                $bought->renew = 0;
+                $bought->coupon = '';
+                $bought->price = $shop->price;
+                $bought->usedd = 1;
+                if (!$bought->save()) throw new \RuntimeException('Plan creation failed');
+                $shop->buy($user);
+                if (!$shop->traffic_package() && $shop->bandwidth() > 0) {
+                    $user->auto_reset_day = (int)date('j',$created);
+                    $user->auto_reset_bandwidth = $shop->bandwidth();
+                    $user->transfer_enable = (int)round($shop->bandwidth()*1073741824);
                 }
+                // A new account has no prior plan term to extend.
+                $user->class_expire = $expires;
+                $user->expire_in = $expires;
+                if (!$user->save()) throw new \RuntimeException('Account expiry update failed');
             }
             $user->addMoneyLog($user->money);
-            $subject            = $_ENV['appName'] . '-新用户注册通知';
-            $to                 = $user->email;
-            $text               = '您好，管理员已经为您生成账户，用户名: ' . $email . '，登录密码为：' . $pass . '，感谢您的支持。 ';
-            try {
-                Mail::send($to, $subject, 'newuser.tpl', [
-                    'user' => $user, 'text' => $text,
-                ], []);
-            } catch (Exception $e) {
-                $res['email_error'] = $e->getMessage();
-            }
-            return $response->getBody()->write(json_encode($res));
-        }
-        $res['ret'] = 0;
-        $res['msg'] = '未知错误';
-        return $response->getBody()->write(json_encode($res));
+        });
+        return $response->withJson(['ret'=>1,'msg'=>'账号创建成功，等级与账户同时到期于 '.$expires,
+            'email_error'=>'success','expires'=>$expires,'id'=>$user->id]);
     }
 
     public function buy($request, $response, $args)
@@ -403,7 +397,17 @@ class UserController extends AdminController
             $DetectBanLog->save();
         }
 
-        if (!$user->save()) {
+        $tracked = ['transfer_enable','auto_reset_day','auto_reset_bandwidth','class','class_expire','expire_in','enable','node_group','u','d'];
+        $changes = [];
+        foreach (array_intersect_key($user->getDirty(),array_flip($tracked)) as $key=>$value) {
+            $changes[$key] = [$user->getOriginal($key),$value];
+        }
+        $saved = $user->getConnection()->transaction(function () use ($user,$changes) {
+            if (!$user->save()) return false;
+            if ($changes) \App\Services\PanelOps::event($user->getConnection(),$user->id,'admin_edit',['admin'=>$this->user->id,'fields'=>$changes]);
+            return true;
+        });
+        if (!$saved) {
             $rs['ret'] = 0;
             $rs['msg'] = '修改失败';
             return $response->getBody()->write(json_encode($rs));
@@ -491,7 +495,7 @@ class UserController extends AdminController
             $query->where('id', 'LIKE', "%$search%")
                 ->orwhere('user_name', 'LIKE', "%$search%")
                 ->orwhere('email', 'LIKE', "%$search%")
-                ->orwhere('passwd', 'LIKE', "%$search%")
+                ->orwhere('uuid', 'LIKE', "%$search%")
                 ->orwhere('port', 'LIKE', "%$search%")
                 ->orwhere('invite_num', 'LIKE', "%$search%")
                 ->orwhere('money', 'LIKE', "%$search%")

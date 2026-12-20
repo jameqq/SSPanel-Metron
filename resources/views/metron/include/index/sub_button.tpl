@@ -68,6 +68,52 @@
                                                                 <button type="button" class="dropdown-item" href="##" onclick="importSublink('shadowrocket')">一键导入 Shadowrocket</button>
                                                             </div>
                                                         </div>
+                                                        <div class="btn-group mb-3 mr-3" id="sr-rules">
+                                                            <button type="button" class="btn btn-pill dropdown-toggle text-white" style="background:linear-gradient(105deg,#167f99,#345dce);box-shadow:0 1px 6px #6394cf" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"><i class="fa fa-shield-alt text-white"></i>&nbsp;&nbsp;Shadowrocket 规则&nbsp;&nbsp;</button>
+                                                            <div class="dropdown-menu">
+                                                                <a class="dropdown-item" href="shadowrocket://config/add/{$config['baseUrl']}/rules/shadowrocket.conf">一键导入优化规则</a>
+                                                                <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$config['baseUrl']}/rules/shadowrocket.conf">复制规则下载地址</button>
+                                                                <button type="button" class="dropdown-item" data-toggle="modal" data-target="#sr-rules-qr">扫码导入规则</button>
+                                                                <a class="dropdown-item" href="{$config['baseUrl']}/rules/shadowrocket.conf" download="shadowrocket.conf">下载配置文件</a>
+                                                                <div class="dropdown-divider"></div>
+                                                                <button type="button" class="dropdown-item" data-toggle="modal" data-target="#sr-rules-guide">使用说明</button>
+                                                            </div>
+                                                        </div>
+                                                        <div class="modal fade" id="sr-rules-qr" tabindex="-1" role="dialog" aria-labelledby="sr-qr-title" aria-hidden="true">
+                                                            <div class="modal-dialog modal-dialog-centered" role="document">
+                                                                <div class="modal-content shadow-lg">
+                                                                    <div class="modal-header"><h4 class="modal-title" id="sr-qr-title">扫码导入 Shadowrocket 规则</h4></div>
+                                                                    <div class="modal-body text-center">
+                                                                        <img width="228" class="img-fluid" src="/rules/shadowrocket.png" loading="lazy" alt="Shadowrocket 配置导入二维码">
+                                                                        <p class="mt-3 mb-0">请用 iPhone 相机扫码，导入后选择「使用配置」。</p>
+                                                                        <small class="text-muted">仅含 DNS、分流和广告过滤规则，节点请从原订阅添加。</small>
+                                                                    </div>
+                                                                    <div class="modal-footer"><button type="button" class="btn btn-primary" data-dismiss="modal">关闭</button></div>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                        <div class="modal fade" id="sr-rules-guide" tabindex="-1" role="dialog" aria-labelledby="sr-guide-title" aria-hidden="true">
+                                                            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" role="document">
+                                                                <div class="modal-content shadow-lg">
+                                                                    <div class="modal-header"><h4 class="modal-title" id="sr-guide-title">Shadowrocket 规则使用说明</h4></div>
+                                                                    <div class="modal-body">
+                                                                        <p>内置 DNS、国内直连、国外代理和广告过滤。已有节点无需重新订阅。</p>
+                                                                        <ol class="pl-5 mb-3">
+                                                                            <li class="mb-2">首次使用请先在「Shadowrocket 订阅」中导入节点。</li>
+                                                                            <li class="mb-2">在 Safari 点「一键导入优化规则」。如未唤起小火箭，复制规则下载地址，在小火箭「配置」右上角点「＋」，粘贴并下载。</li>
+                                                                            <li class="mb-2">点新配置，选择「使用配置」，将「全局路由」切换为「配置」。</li>
+                                                                            <li>在「设置 → 自动更新 → 配置」开启后台更新，间隔选 1 天，并允许 iOS 后台 App 刷新。</li>
+                                                                        </ol>
+                                                                        <small class="text-muted">服务器每天北京时间 08:30 检查更新。手机实际更新由 iOS 调度。远程更新会覆盖此配置的本地修改。</small>
+                                                                    </div>
+                                                                    <div class="modal-footer"><button type="button" class="btn btn-primary" data-dismiss="modal">关闭</button></div>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                        <script>
+                                                            document.body.appendChild(document.getElementById('sr-rules-qr'));
+                                                            document.body.appendChild(document.getElementById('sr-rules-guide'));
+                                                        </script>
                                                         {/if}
                                                         {if in_array('stash',$metron['index_sub'])}
                                                             <!-- Stash -->
@@ -124,3 +170,7 @@
                                                             <button type="button" class="btn btn-pill btn-kitsunebi copy-text" data-clipboard-text="{$subInfo["kitsunebi"]}"><i class="metron-kitsunebi text-white"></i>&nbsp;&nbsp;复制 Kitsunebi 订阅&nbsp;&nbsp;</button>
                                                         </div>
                                                         {/if}
+                                                        <!-- Fancyss subscription -->
+                                                        <div class="btn-group mb-3 mr-3">
+                                                            <button type="button" class="btn btn-pill btn-primary copy-text" data-clipboard-text="{$subInfo["fancyss"]}">复制 Fancyss 订阅</button>
+                                                        </div>

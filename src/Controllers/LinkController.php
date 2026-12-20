@@ -155,7 +155,7 @@ class LinkController extends BaseController
                 $opts['clashmeta'] = 1;
             }
         }
-        $sub_type_array = ['list', 'ssd', 'clash', 'clashmeta' ,'surge', 'surfboard', 'anxray', 'quantumult', 'quantumultx', 'stash', 'sub', 'vless', 'singbox'];
+        $sub_type_array = ['fancyss', 'list', 'ssd', 'clash', 'clashmeta' ,'surge', 'surfboard', 'anxray', 'quantumult', 'quantumultx', 'stash', 'sub', 'vless', 'singbox'];
         foreach ($sub_type_array as $key) {
             if (isset($opts[$key])) {
                 // 新增vless
@@ -221,6 +221,13 @@ class LinkController extends BaseController
                     'class' => 'Lists'
                 ];
                 break;
+            case 'fancyss':
+                $return = [
+                    'filename' => 'FancySS',
+                    'suffix' => 'txt',
+                    'class' => 'Fancyss'
+                ];
+                break;
             case 'ssd':
                 $return = [
                     'filename' => 'SSD',
@@ -246,7 +253,7 @@ class LinkController extends BaseController
                     7 => 'v2rayn',
                     8 => 'v2rayn',
                 ];
-                $str = (!in_array($value, $strArray) ? $strArray[$value] : $strArray[1]);
+                $str = $strArray[(int) $value] ?? $strArray[1];
                 $return = self::getSubscribeExtend($str);
                 break;
             case 'clash':
@@ -425,7 +432,7 @@ class LinkController extends BaseController
             )
             ->withHeader(
                 'Cache-Control',
-                'no-store, no-cache, must-revalidate'
+                'private, no-store, no-cache, must-revalidate'
             )
             ->withHeader(
                 'Content-Disposition',
@@ -472,6 +479,7 @@ class LinkController extends BaseController
             'ssd' => '?ssd=1',
             'anxray'=> '?anxray=1',
             'singbox' => '?singbox=1',
+            'fancyss' => '?fancyss=1',
             'clash' => '?clash=1',
             'clashmeta' => '?clashmeta=1',
             'clash_provider' => '?list=clash',
@@ -870,6 +878,9 @@ class LinkController extends BaseController
         $Proxys = [];
         foreach ($items as $item) {
             if (isset($opts['clashmeta'])) {
+                if (!in_array(AppURI::normalizeItem($item)['type'], ['vless', 'hysteria2', 'anytls', 'tuic'], true)) {
+                    continue;
+                }
                 $Proxy = AppURI::getClashMetaURI($item);
             } else {
                 $Proxy = AppURI::getClashURI($item);
@@ -889,7 +900,19 @@ class LinkController extends BaseController
         header('profile-update-interval: 24');
         header("content-disposition:attachment;filename={$_ENV['appName']}");
 
-        return ConfController::getClashConfs($user, $Proxys, $_ENV['Clash_Profiles'][$Profiles]);
+        $profile = $_ENV['Clash_Profiles'][$Profiles];
+        if (isset($opts['clashmeta'], $profile['ClashMeta'])) {
+            // 普通 Clash 沿用原模板，ClashMeta 只输出内核支持的嵌套 DNS 配置。
+            foreach ([
+                'nameserver', 'fallback', 'enhanced-mode', 'fake-ip-range', 'default-nameserver',
+                'proxy-server-nameserver', 'ipv6-nameserver', 'fallback-filter', 'fake-ip-filter', 'dns-hijack',
+            ] as $key) {
+                unset($profile['General'][$key]);
+            }
+            $profile['General'] = array_replace($profile['General'], $profile['ClashMeta']);
+        }
+
+        return ConfController::getClashConfs($user, $Proxys, $profile);
     }
 
 
@@ -914,15 +937,24 @@ class LinkController extends BaseController
         foreach ($items as $item) {
             $Proxy = AppURI::getSingBoxURI($item);
             if ($Proxy !== null) {
+                $tag = $Proxy['tag'];
+                $suffix = 2;
+                while (in_array($tag, array_merge(['direct', '节点选择', '自动选择'], $selector['outbounds']), true)) {
+                    $tag = $Proxy['tag'] . ' (' . $suffix++ . ')';
+                }
+                $Proxy['tag'] = $tag;
                 $outbounds[] = $Proxy;
-                $selector['outbounds'][] = $item['remark'];
-                $urltest['outbounds'][] = $item['remark'];
+                $selector['outbounds'][] = $tag;
+                $urltest['outbounds'][] = $tag;
             }
         }
         $outbounds[] = [ "tag" => "direct", "type" => "direct" ];
-        $outbounds[] = [ "tag" => "block",  "type" => "block" ];
-        $outbounds[] = [ "tag" => "dns-out", "type" => "dns" ];
-        $outbounds[] = $urltest;
+        if (count($urltest['outbounds']) === 0) {
+            $selector['default'] = 'direct';
+            $selector['outbounds'] = ['direct'];
+        } else {
+            $outbounds[] = $urltest;
+        }
         $config['outbounds'] = $outbounds;
 
         header("subscription-userinfo: upload={$user['u']}; download={$user['d']}; total={$user['transfer_enable']}; expire={$user['expired_at']}");
@@ -999,6 +1031,17 @@ class LinkController extends BaseController
      *
      * @return string
      */
+    public static function getFancyss($user, $fancyss, $opts, $Rule)
+    {
+        $return_url = '';
+        foreach (['vless', 'hysteria2', 'anytls', 'tuic'] as $type) {
+            $Rule['type'] = $type;
+            $return_url .= URL::get_NewAllUrl($user, $Rule);
+        }
+
+        return base64_encode($return_url);
+    }
+
     public static function getSub($user, $sub, $opts, $Rule)
     {
         $return_url = '';
@@ -1028,10 +1071,38 @@ class LinkController extends BaseController
                 $return_url .= URL::get_NewAllUrl($user, $Rule);
                 $getListExtend = $Rule['extend'] ? self::getListExtend($user, 'trojan') : [];
                 break;
-            case 5: // V2-VLESS
-                $Rule['type'] = 'vless';
-                $return_url .= URL::get_NewAllUrl($user, $Rule);
+            case 5: // VLESS / Shadowrocket
                 $getListExtend = $Rule['extend'] ? self::getListExtend($user, 'v2rayn') : [];
+                $isShadowrocket = stripos($_SERVER['HTTP_USER_AGENT'] ?? '', 'Shadowrocket') !== false;
+                if ($isShadowrocket) {
+                    if (strtotime($user->expire_in) < time()) break;
+                    $Rule['_subscription_sort'] = true;
+                    $items = [];
+                    $typeOrder = ['hysteria2' => 0, 'vless' => 1, 'anytls' => 2, 'tuic' => 3];
+                    foreach (array_keys($typeOrder) as $type) {
+                        $Rule['type'] = $type;
+                        foreach (URL::getNew_AllItems($user, $Rule) as $item) {
+                            $item['_subscription_index'] = count($items);
+                            $items[] = $item;
+                        }
+                    }
+                    usort($items, static function ($a, $b) use ($typeOrder) {
+                        $result = $typeOrder[$a['type']] <=> $typeOrder[$b['type']];
+                        if ($result === 0) $result = $b['_node_sort'] <=> $a['_node_sort'];
+                        if ($result === 0) $result = strcmp($a['_node_name'], $b['_node_name']);
+                        return $result !== 0 ? $result : $a['_subscription_index'] <=> $b['_subscription_index'];
+                    });
+                    foreach ($items as $item) {
+                        $line = self::getListItem($item, $item['type']);
+                        if ($line !== null) $return_url .= $line . PHP_EOL;
+                    }
+                    break;
+                }
+                $types = ['vless', 'hysteria2', 'anytls', 'tuic'];
+                foreach ($types as $type) {
+                    $Rule['type'] = $type;
+                    $return_url .= URL::get_NewAllUrl($user, $Rule);
+                }
                 break;
             case 6: // Hysteria2
                 $Rule['type'] = 'hysteria2';

@@ -28,6 +28,20 @@
                     <div class="d-flex flex-column-fluid">
                         <div class="container">
 
+                            <link rel="stylesheet" href="/assets/node457/finder.css?v=1219c">
+<section id="nf" class="card card-custom mb-7" data-user="{$user->id}" aria-label="查找节点">
+<div class="nf-line">
+<input id="nf-q" class="form-control" type="search" aria-label="搜索节点" placeholder="搜索名称或 #ID">
+<select id="nf-region" class="form-control" aria-label="地区"><option value="">全部地区</option></select>
+<select id="nf-proto" class="form-control" aria-label="协议"><option value="">全部协议</option></select>
+<select id="nf-route" class="form-control" aria-label="线路"><option value="">全部线路</option></select>
+<select id="nf-order" class="form-control" aria-label="排序"><option value="">收藏优先</option><option value="region">按地区排列</option>{if $metron['enable_online_user']}<option value="users">在线人数从少到多</option>{/if}{if $metron['enable_node_traffic_rate']}<option value="rate">倍率从低到高</option>{/if}{if $user->isAdmin() && $metron['enable_node_load']}<option value="load">负载从低到高</option>{/if}</select>
+</div>
+<div class="nf-options"><label><input id="nf-online" type="checkbox"> 仅在线</label><label><input id="nf-stars" type="checkbox"> 仅收藏</label><span role="status" id="nf-count"></span><button type="button" class="btn btn-light-primary btn-sm" id="nf-reset">重置</button></div>
+</section>
+<script defer src="/assets/node457/qr.js"></script>
+<script defer src="/assets/node457/finder.js?v=1219c"></script>
+
                             {$class = -1} {$dom_head = 0}
                             {foreach $nodes as $node}
 
@@ -79,23 +93,31 @@
                     <div class="card-body p-3">
                         <div class="row">
                             {/if}
-                            <div class="col-sm-12 col-xl-6 mb-8">
+                            <div class="col-sm-12 col-xl-6 mb-8 nf-card" data-id="{$node['id']}" data-route="{$node['route_label']}" data-maint="{$node['maintenance_at']}" {if $metron['enable_online_user']}data-users="{$node['online_user']}"{/if} data-name="{$node['name']|escape:'html'}"
+                                 data-online="{$node['online']}" data-region="{$node['flag']|escape:'html'}" data-proto="{$node['sort']}"
+                                 {if $metron['enable_node_traffic_rate']}data-rate="{$node['traffic_rate']}"{/if}
+                                 {if $user->isAdmin() && $metron['enable_node_load']}data-load="{$node['latest_load']}"{/if}>
                                 <div class="card card-custom cursor_onclick {$metron['style_shadow']}"
-                                        {if $user->class >= $node['class'] && $node['sort'] != 15 } onclick="node.NodeInfo({$node['id']})"
-                                        {elseif $user->class >= $node['class'] && $node['sort'] == 15 } onclick="showVless({$node['id']})"
+                                        {if $user->class >= $node['class'] && in_array($node['sort'], [11, 12, 14, 15, 16, 17, 18]) } onclick="showModernNode({$node['id']})"
+                                        {elseif $user->class >= $node['class'] } onclick="node.NodeInfo({$node['id']})"
                                         {else} onclick="node.Classinsufficient()" {/if}>
                                     <div class="card-body pt-6 pl-4 pb-5">
                                         <ul class="list-unstyled user-details list-unstyled-border list-unstyled-noborder">
                                             <li class="media">
                                                 {$region = substr($node['name'],0,6)}
-                                                <img alt="image" class="mr-3 rounded-circle" width="50"
+                                                <img loading="lazy" decoding="async" alt="" class="mr-3 rounded-circle" width="50"
                                                      src="{$metron['assets_url']}/media/flags{if $metron['node_flag_mode'] == 'name'}/1x1_zh_cn/{$node['flag']}{else}/1x1/{$node['status']}{/if}.svg">
                                                 <div class="media-body">
                                                     <div class="media-title"><span
-                                                                class="label label-dot label-xl {if $node['online']=='1'}label-success{else}label-danger{/if}"></span> {$node['name']}
+                                                                class="label label-dot label-xl {if $node['online']=='1'}label-success{else}label-danger{/if}"></span> {$node['name']|escape:'html'}
                                                     </div>
                                                     <div class=" text-job text-muted">
-                                                        {$node['info']}
+                                                        {$node['info']|escape:'html'}
+                                                        <div class="nf-tag"><span class="nf-protocol"></span> {$node['route_label']}
+                                                            {if $node['maintenance']}<span class="nf-maint">维护至 {$node['maintenance']}</span>{/if}
+                                                            {if $node['inherited']}<span>在线状态和人数随主节点 · {$node['entry_status']}</span>{/if}
+                                                            <button type="button" class="nf-star"></button>
+                                                        </div>
                                                     </div>
                                                 </div>
                                                 <div class="media-items">
@@ -347,35 +369,27 @@
             </div>
         </div>
     </div>
-    <!-- V2ray-VLESS 节点 -->
-    <div class="modal fade" id="nodeinfo-v2ray-vless-modal" data-backdrop="static" tabindex="-1" role="dialog"
-         aria-labelledby="nodeinfo-v2ray-modal-title" aria-hidden="true">
+    <!-- VLESS / Hysteria2 / AnyTLS 节点详情 -->
+    <div class="modal fade" id="nodeinfo-modern-modal" tabindex="-1" role="dialog"
+         aria-labelledby="nodeinfo-modern-title" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered" role="document">
             <div class="modal-content shadow-lg">
                 <div class="modal-header">
-                    <h4 class="modal-title {$style[$theme_style]['modal']['text_title']}"><strong
-                                id="nodeinfo-v2ray-vless-modal-remark">节点名称</strong></h4>
+                    <h4 class="modal-title {$style[$theme_style]['modal']['text_title']}" id="nodeinfo-modern-title">节点详情</h4>
                 </div>
-                <div class="modal-body" id="nodeinfo-v2ray-modal-body">
-                    <div class="pt-4 pl-10">
-                        <p>地址：<code id="nodeinfo-v2ray-vless-modal-add"></code></p>
-                        <p>端口：<code id="nodeinfo-v2ray-vless-modal-port"></code></p>
-                        <p>用户 UUID：<code id="nodeinfo-v2ray-vless-modal-id"></code></p>
-                        <p>传输协议：<code id="nodeinfo-v2ray-vless-modal-net"></code></p>
-                        <p>路径(path)：<code id="nodeinfo-v2ray-modal-vless-path"></code></p>
-                        <p>伪装方式：<code id="nodeinfo-v2ray-vless-modal-type"></code></p>
-                        <p>TLS：<code id="nodeinfo-v2ray-vless-modal-tls"></code></p>
-                        <p>流控(flow)：<code id="nodeinfo-v2ray-vless-modal-flow"></code></p>
-                        <p>公钥(publicKey)：<code id="nodeinfo-v2ray-vless-modal-publicKey"></code></p>
-                        <p>短ID(shortId)：<code id="nodeinfo-v2ray-vless-modal-shortId"></code></p>
-                        <p>VLESS 链接：<code class="cursor_onclick copy-modal" id="nodeinfo-v2ray-vless-modal-url"
-                                          data-clipboard-text="#">点击复制</code></p>
+                <div class="modal-body">
+                    <p id="nodeinfo-modern-status" role="status">正在加载节点配置…</p>
+                    <div id="nodeinfo-modern-fields"></div>
+                    <div id="nodeinfo-modern-share" hidden>
+                        <label for="nodeinfo-modern-url" class="font-weight-bold">分享链接</label>
+                        <textarea id="nodeinfo-modern-url" class="form-control mb-3" rows="4" readonly aria-label="节点分享链接"></textarea>
+                        <button type="button" id="nodeinfo-modern-copy" class="btn btn-primary copy-modal" disabled>复制分享链接</button>
+                        <button class="btn btn-light-primary" type="button" id="nf-showqr">显示 / 收起二维码</button>
+                        <div id="nf-qr"></div>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn {$style[$theme_style]['modal']['btn_close']} font-weight-bold"
-                            data-dismiss="modal">关闭
-                    </button>
+                    <button type="button" class="btn {$style[$theme_style]['modal']['btn_close']} font-weight-bold" data-dismiss="modal">关闭</button>
                 </div>
             </div>
         </div>
@@ -599,25 +613,92 @@
         $("td span:contains('No')").addClass("text-danger");
         $("td span:contains('Unknow')").addClass("text-warning");
         $("td span:contains('仅限自制')").addClass("text-info");
-        //触发模态框的同时调用此方法
-        function showVless(id) {
-            $.get('/user/nodeinfo/' + id, function (res) {
-                let data = JSON.parse(res)
-                $("#nodeinfo-v2ray-vless-modal-remark").text(data.info.remark)
-                $("#nodeinfo-v2ray-vless-modal-add").text(data.info.add)
-                $("#nodeinfo-v2ray-vless-modal-port").text(data.info.port)
-                $("#nodeinfo-v2ray-vless-modal-aid").text(data.info.aid)
-                $("#nodeinfo-v2ray-vless-modal-id").text(data.info.id)
-                $("#nodeinfo-v2ray-vless-modal-net").text(data.info.net)
-                $("#nodeinfo-v2ray-vless-modal-path").text(data.info.path)
-                $("#nodeinfo-v2ray-vless-modal-tls").text(data.info.security)
-                $("#nodeinfo-v2ray-vless-modal-flow").text(data.info.flow)
-                $("#nodeinfo-v2ray-vless-modal-publicKey").text(data.info.publicKey)
-                $("#nodeinfo-v2ray-vless-modal-shortId").text(data.info.shortId)
-                $("#nodeinfo-v2ray-vless-modal-url").attr('data-clipboard-text', data.url)
+        {literal}
+        var modernNodeRequest = null;
+        function showModernNode(id) {
+            if (modernNodeRequest) modernNodeRequest.abort();
+            var status = $('#nodeinfo-modern-status');
+            $('#nodeinfo-modern-title').text('节点详情');
+            $('#nodeinfo-modern-fields,#nf-qr').empty();
+            $('#nodeinfo-modern-url').val('');
+            $('#nodeinfo-modern-copy').prop('disabled', true).removeAttr('data-clipboard-text');
+            $('#nodeinfo-modern-share').prop('hidden', true);
+            status.text('正在加载节点配置…').show();
+            $('#nodeinfo-modern-modal').modal('show');
+            modernNodeRequest = $.getJSON('/user/nodeinfo/' + id).done(function (data) {
+                if (data.ret !== 1 || !data.info || ![11, 12, 14, 15, 16, 17, 18].includes(data.sort)
+                    || typeof data.url !== 'string' || !/^(vmess|trojan|vless|hysteria2|tuic|anytls):\/\//.test(data.url)) {
+                    status.text(data.msg || '暂时无法获取节点配置，请刷新后重试。');
+                    return;
+                }
+                var info = data.info;
+                var protocol = {11:'VMess',12:'VMess',14:'Trojan',15:'VLESS',16:'Hysteria2',17:'TUIC',18:'AnyTLS'}[data.sort];
+                $('#nodeinfo-modern-title').text(info.remark || protocol + ' 节点');
+                function field(label, value) {
+                    var text = value === undefined || value === null || value === '' ? '—' : String(value);
+                    $('<p>').text(label + '：').append($('<code>').text(text).css({'word-break': 'break-all', 'white-space': 'normal'})).appendTo('#nodeinfo-modern-fields');
+                }
+                field('协议', protocol);
+                field('地址', info.address);
+                field('端口', info.port);
+                if (data.sort <= 15) {
+                    var transport = info.net || 'tcp';
+                    var security = info.security || info.tls || 'none';
+                    if (data.sort === 14) field('认证密码',info.passwd);
+                    else field('用户 UUID', info.id);
+                    if (data.sort < 14) field('Alter ID',info.aid);
+                    field('传输协议', transport);
+                    if (['ws', 'xhttp', 'splithttp', 'http', 'h2'].includes(transport)) {
+                        field('路径 (path)', info.path || '默认（未单独配置）');
+                    }
+                    if (info.host || ['ws', 'xhttp', 'splithttp', 'http', 'h2'].includes(transport)) field('HTTP Host', info.host || '未单独配置');
+                    if (transport === 'grpc') field('gRPC 服务名', info.servicename || info.serviceName || '未单独配置');
+                    if (['xhttp', 'splithttp'].includes(transport)) {
+                        field('XHTTP 模式', info.mode || 'auto（默认）');
+                        if (info.extra) field('XHTTP 扩展参数', info.extra);
+                    }
+                    if (['tcp', 'kcp', 'mkcp'].includes(transport)) field('伪装方式', info.headerType || 'none');
+                    field('TLS', security === 'none' ? '未启用（none）' : security.toUpperCase());
+                    if (security !== 'none') {
+                        field('SNI', info.sni);
+                        field('客户端指纹', info.fp || info.fingerprint || 'chrome');
+                        if (Array.isArray(info.alpn) ? info.alpn.length : info.alpn) field('ALPN', Array.isArray(info.alpn) ? info.alpn.join(', ') : info.alpn);
+                        if (security !== 'reality') field('证书校验', info.insecure ? '关闭（跳过验证）' : '开启');
+                    }
+                    if (info.flow) field('流控 (flow)', info.flow);
+                    if (security === 'reality') {
+                        field('公钥 (publicKey)', info.publicKey || '未配置');
+                        field('短 ID (shortId)', info.shortId || '未单独配置');
+                    }
+                    if (data.sort === 15) field('VLESS Encryption', info.encryption || 'none');
+                } else {
+                    field('认证密码', info.passwd);
+                    field('TLS', 'TLS');
+                    field('SNI', info.sni);
+                    field('ALPN', Array.isArray(info.alpn) ? info.alpn.join(', ') : info.alpn);
+                    field('证书校验', info.insecure ? '关闭（跳过验证）' : '开启');
+                }
+                if (data.sort === 17) {
+                    field('用户 UUID',info.id);
+                    field('拥塞控制',info.congestion_control);
+                    field('UDP 转发',info.udp_relay_mode);
+                    field('0-RTT',info.zero_rtt_handshake ? '开启':'关闭');
+                }
+                if (data.sort === 16) {
+                    field('混淆方式', info.obfs);
+                    if (info.obfs) field('混淆密码', info.obfs_password);
+                    field('上传带宽', info.up_mbps + ' Mbps');
+                    field('下载带宽', info.down_mbps + ' Mbps');
+                }
+                if (info.ech) field('ECH', info.ech);
+                $('#nodeinfo-modern-url').val(data.url);
+                $('#nodeinfo-modern-copy').attr('data-clipboard-text', data.url).prop('disabled', false);
+                $('#nodeinfo-modern-share').prop('hidden', false);
+                status.hide();
+            }).fail(function (xhr, state) {
+                if (state !== 'abort') status.text('加载失败，请确认登录状态和网络后重试。');
             });
-
-            $('#nodeinfo-v2ray-vless-modal').modal('show');
         }
+        {/literal}
     </script>
 </html>

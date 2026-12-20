@@ -9,8 +9,7 @@ use App\Utils\{
     Radius,
     Telegram,
     CloudflareDriver,
-    DatatablesHelper,
-    NodeConfigValidator
+    DatatablesHelper
 };
 use App\Services\Config;
 use Slim\Http\{
@@ -21,6 +20,176 @@ use Psr\Http\Message\ResponseInterface;
 
 class NodeController extends AdminController
 {
+    // Only the authenticated admin routes below can use these operations.
+    public function health($request, $response, $args)
+    {
+        $db = (new Node())->getConnection();
+        $latest = static function ($table) use ($db) {
+            $rows = $db->select("SELECT a.* FROM $table a JOIN
+                (SELECT node_id, MAX(log_time) AS log_time FROM $table GROUP BY node_id) m
+                ON m.node_id=a.node_id AND m.log_time=a.log_time ORDER BY a.id");
+            return array_column($rows, null, 'node_id');
+        };
+        $state = array_column($db->table('ops_node')->get(),null,'node_id');
+        $waiting = array_column($db->select('SELECT node_id,COUNT(*) n FROM ops_target
+            WHERE confirmed=0 AND changed>? GROUP BY node_id',[time()-86400]),'n','node_id');
+        $logs = $latest('ss_node_online_log');
+        $loads = $latest('ss_node_info');
+        $nodes = Node::all()->keyBy('id');
+        $signatures = [];
+        foreach ($nodes as $n) $signatures[$n->id] = $n->sort . ':' . trim($n->server);
+        $counts = array_count_values($signatures);
+        $rows = [];
+        foreach ($nodes as $n) {
+            $p = $nodes->get($n->parent_node_id) ?: $n;
+            $log = $logs[$p->id] ?? null;
+            $op = $state[$p->id] ?? null;
+            $flag = preg_match($_ENV['flag_regex'], $n->name, $match) ? $match[0] : '其他';
+            $rows[] = [
+                'id' => $n->id, 'name' => $n->name, 'parent' => $n->parent_node_id,
+                'sort' => $n->sort, 'rate' => $n->traffic_rate, 'level' => $n->node_class,
+                'visible' => (int) $n->type, 'region' => $flag, 'beat' => (int) $p->node_heartbeat,
+                'online' => $p->isNodeOnline(), 'traffic' => (int) ($op->last_report ?? 0),
+                'version'=>($op->polled??0)>time()-300 ? $op->version : '未报告',
+                'bytes'=>$op->queue_bytes??null,'latency'=>$op->latency_ms??null,'gap'=>$op->clock_gap??null,
+                'applied'=>(int)($op->applied??0),'pending'=>(int)($op->pending??0),
+                'oldest'=>(int)($op->oldest??0),'isolated'=>(int)($op->isolated??0),'failures'=>(int)($op->failures??0),
+                'maintenance'=>max($op->maintenance_until??0,$state[$n->id]->maintenance_until??0),
+                'waiting'=>(int)($waiting[$p->id]??0),'probe'=>($state[$n->id]->entry_checked??0)>time()-300 ? (int)$state[$n->id]->entry_ok : null,
+                'users' => ($log->log_time ?? 0) > time()-300 ? (int) $log->online_user : null,
+                'load' => ($loads[$p->id]->log_time ?? 0) > time()-300 ? round((float) $loads[$p->id]->load * 100) : null,
+                'duplicate' => $counts[$signatures[$n->id]] > 1
+            ];
+        }
+        return $response->withHeader('Cache-Control','private, no-store')->withJson(['nodes'=>$rows]);
+    }
+
+    public function bulk($request, $response, $args)
+    {
+        $ids = $request->getParam('ids');
+        $field = $request->getParam('field');
+        $value = $request->getParam('value');
+        $patterns = ['maintenance'=>'/^(0|1|4|12|24)$/D','type'=>'/^[01]$/D', 'node_class'=>'/^\d{1,6}$/D',
+            'traffic_rate'=>'/^\d{1,4}(\.\d{1,4})?$/D', 'parent_node_id'=>'/^\d{1,10}$/D'];
+        if ($request->getHeaderLine('X-Requested-With') !== 'XMLHttpRequest'
+            || !is_array($ids) || !$ids || count($ids)>1000
+            || !is_string($field) || !isset($patterns[$field]) || !is_scalar($value)
+            || !preg_match($patterns[$field], (string)$value)) {
+            return $response->withJson(['ret'=>0,'msg'=>'请检查所选节点和修改值']);
+        }
+        foreach ($ids as $id) {
+            if (!is_scalar($id) || !ctype_digit((string)$id) || $id<1) {
+                return $response->withJson(['ret'=>0,'msg'=>'节点 ID 无效']);
+            }
+        }
+        $ids = array_unique(array_map('intval',$ids));
+        $db = (new Node())->getConnection();
+        $result = $db->transaction(function () use ($ids, $field, $value) {
+            $locked = $ids;
+            if ($field === 'parent_node_id' && $value>0) $locked[] = (int)$value;
+            $nodes = Node::whereIn('id',$locked)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            foreach ($ids as $id) {
+                $node = $nodes->get($id);
+                if (!$node || $node->sort === 999) return ['ret'=>0,'msg'=>'包含不存在或受保护的节点'];
+                if ($field === 'parent_node_id' && ($error = $node->setParentNode($value))) {
+                    return ['ret'=>0,'msg'=>'#'.$id.' '.$error];
+                }
+            }
+            if ($field==='maintenance') {
+                $until=$value ? time()+3600*$value : 0;
+                foreach ($ids as $id) $nodes[$id]->getConnection()->statement(
+                    'INSERT INTO ops_node(node_id,maintenance_until) VALUES(?,?) ON DUPLICATE KEY UPDATE maintenance_until=VALUES(maintenance_until)',[$id,$until]);
+                return ['ret'=>1,'count'=>count($ids)];
+            }
+            if ($field==='traffic_rate') {
+                foreach ($ids as $id) \App\Services\PanelOps::rate($nodes[$id]->getConnection(),$nodes[$id],$value);
+            }
+            $count = Node::whereIn('id',$ids)->update([$field=>$value]);
+            return ['ret'=>1,'count'=>$count];
+        });
+        return $response->withJson($result);
+    }
+
+    private function configError($node, $request)
+    {
+        $raw = $request->getParam('custom_config', $node->custom_config);
+        if ($raw !== null && !is_string($raw)) return 'custom_config 必须是 JSON 对象';
+        if ($raw && $request->getHeaderLine('X-Requested-With') !== 'XMLHttpRequest') return '请通过节点编辑页设置后端配置';
+        $raw = trim((string)$raw);
+        if ($raw !== '' && (strlen($raw)>60000 || !is_object(json_decode($raw,false,32)))) {
+            return 'custom_config 必须是有效的 JSON 对象，最多 60000 字节';
+        }
+        $node->custom_config = $raw === '' ? null : $raw;
+        if (!in_array($node->sort,[15,16,17,18],true)) return null;
+        $parts = explode(';',$node->server);
+        if (!$parts[0] || preg_match('/\s/',$parts[0])) return '请检查服务器地址';
+        if ($node->sort===15 && count($parts)<3) return 'VLESS 需包含地址、端口、Alter ID';
+        $opts = [];
+        foreach (array_slice($parts,$node->sort===15 ? 5 : 1) as $part) {
+            $opts = array_merge($opts,\App\Utils\URL::parse_args($part));
+        }
+        $ports = [$opts['port'] ?? '443', $opts['outside_port'] ?? '443'];
+        if ($node->sort===15 && !in_array($parts[1],['0',''],true)) $ports[]=$parts[1];
+        foreach ($ports as $port) {
+            if (!ctype_digit($port) || $port<1 || $port>65535) return '端口范围为 1–65535';
+        }
+        if ($node->sort===15) {
+            $v = \App\Utils\AppURI::normalizeItem(['type'=>'vless'] + Tools::v2Array($node->server));
+            if ($v['security']==='reality' && !$v['publicKey']) return 'REALITY 缺少客户端公钥';
+            if ($v['net']==='xhttp' && !in_array($v['mode'] ?? 'auto',['auto','packet-up','stream-up','stream-one'],true)) return 'XHTTP 模式无效';
+        }
+        if (($opts['obfs'] ?? '')==='salamander' && empty($opts['obfs_password'])) return '请填写混淆密码';
+        if (!empty($opts['extra']) && !is_object(json_decode($opts['extra']))) return 'XHTTP extra 必须是 JSON 对象';
+        if ($node->sort===17) {
+            if (!in_array($opts['congestion_control'] ?? 'bbr',['bbr','cubic','new_reno'],true)) return 'TUIC 拥塞控制无效';
+            if (!in_array($opts['udp_relay_mode'] ?? 'native',['native','quic'],true)) return 'TUIC 转发模式无效';
+        }
+        return null;
+    }
+
+    public function preview($request,$response,$args)
+    {
+        $n = new Node();
+        $n->sort = (int)$request->getParam('sort');
+        $n->server = trim((string)$request->getParam('server'));
+        $n->name = '预览';
+        $methods = [15=>'getV2RayItem',16=>'getHysteria2Item',17=>'getTuicItem',18=>'getAnyTlsItem'];
+        if (!isset($methods[$n->sort])) return $response->withJson(['ret'=>0,'msg'=>'请选择支持的协议']);
+        if ($error = $this->configError($n,$request)) return $response->withJson(['ret'=>0,'msg'=>$error]);
+        $user = new \App\Models\User();
+        $user->uuid = '00000000-0000-4000-8000-000000000000';
+        $user->passwd = 'DEMO';
+        $item = $n->{$methods[$n->sort]}($user);
+        $uri = \App\Utils\AppURI::getV2RayNURI($item);
+        $meta = \App\Utils\AppURI::getClashMetaURI($item);
+        $sing = \App\Utils\AppURI::getSingBoxURI($item);
+        return $response->withHeader('Cache-Control','private, no-store')->withJson(['ret'=>1,
+            'preview'=>['v2rayN / v2rayNG / FancySS'=>$uri,
+                'Shadowrocket'=>\App\Utils\AppURI::getShadowrocketURI($item),
+                'Mihomo'=>$meta ?? '不支持，已过滤','sing-box'=>$sing ?? '不支持，已过滤']]);
+    }
+
+    public function entryCheck($request,$response,$args)
+    {
+        $n = Node::find((int)$args['id']);
+        if ($request->getHeaderLine('X-Requested-With')!=='XMLHttpRequest' || !$n || !$n->parent_node_id
+            || !in_array($n->sort,[11,15,18],true)) return $response->withJson(['msg'=>'不支持此入口']);
+        $item = $n->sort===18 ? $n->getAnyTlsItem($this->user) : $n->getV2RayItem($this->user);
+        $host = trim($item['address'] ?? $item['add'],'[]');
+        $port = (int)$item['port'];
+        if (!preg_match('/^[a-zA-Z0-9.-]+$/D',$host) || $port<1 || $port>65535) return $response->withJson(['msg'=>'仅支持公网 IPv4 入口']);
+        $ip = gethostbyname($host);
+        if (!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4|FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE)
+            || preg_match('/^(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.|198\.1[89]\.)/',$ip)) {
+            return $response->withJson(['msg'=>'无可用公网 IPv4']);
+        }
+        $sock = @stream_socket_client("tcp://$ip:$port",$errno,$error,2);
+        if ($sock) fclose($sock);
+        $n->getConnection()->statement('INSERT INTO ops_node(node_id,entry_checked,entry_ok) VALUES(?,?,?)
+            ON DUPLICATE KEY UPDATE entry_checked=VALUES(entry_checked),entry_ok=VALUES(entry_ok)',[$n->id,time(),$sock?1:0]);
+        return $response->withJson(['msg'=>$sock ? 'TCP 可达' : 'TCP 未连通']);
+    }
+
     /**
      * @param Request   $request
      * @param Response  $response
@@ -32,6 +201,7 @@ class NodeController extends AdminController
             'op'                      => '操作',
             'id'                      => 'ID',
             'name'                    => '节点名称',
+            'parent_node_id'          => '父节点ID（0为独立）',
             'type'                    => '显示与隐藏',
             'sort'                    => '类型',
             'server'                  => '节点地址',
@@ -52,7 +222,7 @@ class NodeController extends AdminController
             'custom_rss'              => '自定义协议以及混淆',
             'mu_only'                 => '只启用单端口多用户',
         );
-        $table_config['default_show_column'] = array('op', 'id', 'name', 'sort');
+        $table_config['default_show_column'] = array('op', 'id', 'name', 'sort', 'parent_node_id');
         $table_config['ajax_url'] = 'node/ajax';
 
         return $response->write(
@@ -71,6 +241,7 @@ class NodeController extends AdminController
     {
         return $response->write(
             $this->view()
+                ->assign('parent_nodes', Node::where('parent_node_id', 0)->orderBy('name')->get(['id', 'name']))
                 ->display('admin/node/create.tpl')
         );
     }
@@ -83,6 +254,10 @@ class NodeController extends AdminController
     public function add($request, $response, $args): ResponseInterface
     {
         $node                   = new Node();
+        $parentError = $node->setParentNode($request->getParam('parent_node_id', 0));
+        if ($parentError !== null) {
+            return $response->withJson(['ret' => 0, 'msg' => $parentError]);
+        }
         $node->name             = $request->getParam('name');
         $node->server           = trim($request->getParam('server'));
         $node->method           = $request->getParam('method');
@@ -100,11 +275,8 @@ class NodeController extends AdminController
         $node->node_speedlimit  = $request->getParam('node_speedlimit');
         $node->status           = $request->getParam('status');
         $node->sort             = $request->getParam('sort');
-        try {
-            NodeConfigValidator::validateServer((int) $node->sort, $node->server);
-            $node->custom_config = NodeConfigValidator::normalizeCustomConfig($request->getParam('custom_config'));
-        } catch (\InvalidArgumentException $exception) {
-            return $response->withJson(['ret' => 0, 'msg' => $exception->getMessage()], 422);
+        if ($error = $this->configError($node, $request)) {
+            return $response->withJson(['ret'=>0, 'msg'=>$error]);
         }
 
         $req_node_ip = trim($request->getParam('node_ip'));
@@ -177,6 +349,7 @@ class NodeController extends AdminController
         return $response->write(
             $this->view()
                 ->assign('node', $node)
+                ->assign('parent_nodes', Node::where('parent_node_id', 0)->where('id', '<>', $node->id)->orderBy('name')->get(['id', 'name']))
                 ->display('admin/node/edit.tpl')
         );
     }
@@ -190,6 +363,10 @@ class NodeController extends AdminController
     {
         $id                     = $args['id'];
         $node                   = Node::find($id);
+        $parentError = $node->setParentNode($request->getParam('parent_node_id', (int) $node->parent_node_id));
+        if ($parentError !== null) {
+            return $response->withJson(['ret' => 0, 'msg' => $parentError]);
+        }
         $node->name             = $request->getParam('name');
         $node->node_group       = $request->getParam('group');
         $node->server           = trim($request->getParam('server'));
@@ -206,11 +383,8 @@ class NodeController extends AdminController
         $node->node_speedlimit  = $request->getParam('node_speedlimit');
         $node->type             = $request->getParam('type');
         $node->sort             = $request->getParam('sort');
-        try {
-            NodeConfigValidator::validateServer((int) $node->sort, $node->server);
-            $node->custom_config = NodeConfigValidator::normalizeCustomConfig($request->getParam('custom_config'));
-        } catch (\InvalidArgumentException $exception) {
-            return $response->withJson(['ret' => 0, 'msg' => $exception->getMessage()], 422);
+        if ($error = $this->configError($node, $request)) {
+            return $response->withJson(['ret'=>0, 'msg'=>$error]);
         }
 
         $req_node_ip = trim($request->getParam('node_ip'));
@@ -261,7 +435,12 @@ class NodeController extends AdminController
         $node->node_bandwidth_limit       = $request->getParam('node_bandwidth_limit') * 1024 * 1024 * 1024;
         $node->bandwidthlimit_resetday    = $request->getParam('bandwidthlimit_resetday');
 
-        $node->save();
+        $db=$node->getConnection();
+        $db->transaction(static function () use ($db,$node) {
+            $prev=Node::where('id',$node->id)->lockForUpdate()->first();
+            \App\Services\PanelOps::rate($db,$prev,$node->traffic_rate);
+            if (!$node->save()) throw new \RuntimeException('Node update failed');
+        });
 
         if (Config::getconfig('Telegram.bool.UpdateNode')) {
             Telegram::Send(
@@ -290,6 +469,9 @@ class NodeController extends AdminController
     {
         $id = $request->getParam('id');
         $node = Node::find($id);
+        if (Node::where('parent_node_id', $id)->exists()) {
+            return $response->withJson(['ret' => 0, 'msg' => '此节点有关联的入口节点，请先解除父节点关联再删除']);
+        }
         if ($node->sort == 1) {
             Radius::DelNas($node->node_ip);
         }
@@ -436,6 +618,7 @@ class NodeController extends AdminController
             $tempdata['status']                     = $node->status;
             $tempdata['traffic_rate']               = $node->traffic_rate;
             $tempdata['node_group']                 = $node->node_group;
+            $tempdata['parent_node_id']             = (int) $node->parent_node_id;
             $tempdata['node_class']                 = $node->node_class;
             $tempdata['node_sort']                  = $node->node_sort;
             $tempdata['node_speedlimit']            = $node->node_speedlimit;

@@ -10,10 +10,17 @@
     <div class="container">
         <div class="col-lg-12 col-sm-12">
             <section class="content-inner margin-top-no">
+            <details class="card p-5 mb-5" id="admin-review" data-api="/admin/ops/account/{$edit_user->id}">
+                <summary style="cursor:pointer;font-weight:600">流量与订阅诊断</summary>
+                <div class="mt-4" role="status"></div>
+                <button type="button" class="btn btn-light-primary mt-3">刷新</button>
+            </details>
+            <script defer src="/assets/node457/review.js?v=1219c"></script>
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">账户信息</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="email">邮箱</label>
                                 <input class="form-control maxwidth-edit" id="email" type="email"
@@ -67,7 +74,7 @@
 
                             <div class="form-group form-group-label">
                                 <label for="is_multi_user">
-                                    <label class="floating-label" for="sort">单端口多用户承载端口</label>
+                                    <label class="floating-label" for="is_multi_user">单端口多用户承载端口</label>
                                     <select id="is_multi_user" class="form-control maxwidth-edit" name="is_multi_user">
                                         <option value="0" {if $edit_user->is_multi_user==0}selected{/if}>非单端口多用户承载端口
                                         </option>
@@ -86,7 +93,8 @@
 
 				<div class="card">
 					<div class="card-main">
-						<div class="card-inner">
+						<div class="card-inner ad-grid">
+						    <h2 class="ad-title">代理与返利</h2>
 
                             <div class="form-group form-group-label">
                                 <div class="checkbox switch">
@@ -124,7 +132,8 @@
 
 				<div class="card">
 					<div class="card-main">
-						<div class="card-inner">
+						<div class="card-inner ad-grid">
+						    <h2 class="ad-title">封禁与违规记录</h2>
 
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="ban_time">手动封禁时长 (分钟)，不封禁不要修改</label>
@@ -162,7 +171,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">连接设置</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="port">连接端口</label>
                                 <input class="form-control maxwidth-edit" id="port" type="text"
@@ -211,7 +221,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">流量额度</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="transfer_enable">总流量（GB）</label>
                                 <input class="form-control maxwidth-edit" id="transfer_enable" type="text"
@@ -229,7 +240,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">流量重置</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="auto_reset_day">自动重置流量日</label>
                                 <input class="form-control maxwidth-edit" id="auto_reset_day" type="number"
@@ -248,7 +260,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">邀请信息</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="invite_num">可用邀请数量</label>
                                 <input class="form-control maxwidth-edit" id="invite_num" type="number"
@@ -267,7 +280,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">等级与到期时间</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="group">用户群组</label>
                                 <input class="form-control maxwidth-edit" id="group" type="number"
@@ -303,7 +317,8 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">速度与设备限制</h2>
 
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="node_speedlimit">用户限速，用户在每个节点所享受到的速度(Mbps)</label>
@@ -324,16 +339,17 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner">
+                        <div class="card-inner ad-grid">
+                            <h2 class="ad-title">访问限制</h2>
 
                             <div class="form-group form-group-label">
-                                <label class="floating-label" for="node_speedlimit">禁止用户访问的IP，一行一个</label>
+                                <label class="floating-label" for="forbidden_ip">禁止用户访问的IP，一行一个</label>
                                 <textarea class="form-control maxwidth-edit" id="forbidden_ip"
                                           rows="8">{$edit_user->get_forbidden_ip()}</textarea>
                             </div>
 
                             <div class="form-group form-group-label">
-                                <label class="floating-label" for="node_speedlimit">禁止用户访问的端口，一行一个</label>
+                                <label class="floating-label" for="forbidden_port">禁止用户访问的端口，一行一个</label>
                                 <textarea class="form-control maxwidth-edit" id="forbidden_port"
                                           rows="8">{$edit_user->get_forbidden_port()}</textarea>
                             </div>

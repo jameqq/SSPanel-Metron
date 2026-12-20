@@ -9,11 +9,11 @@ use App\Services\{
     Payment,
     MetronSetting
 };
-use App\Models\{Ip,
+use App\Models\{
+    Ip,
     Ann,
     Code,
     Node,
-    Paylist,
     Shop,
     User,
     Token,
@@ -30,7 +30,8 @@ use App\Models\{Ip,
     DetectRule,
     TrafficLog,
     InviteCode,
-    UserSubscribeLog};
+    UserSubscribeLog
+};
 use App\Utils\{
     GA,
     Pay,
@@ -47,7 +48,6 @@ use App\Utils\{
     TelegramSessionManager
 };
 use App\Metron\{Metron, MtAuth, MtTelegram};
-use Ramsey\Uuid\Uuid;
 use voku\helper\AntiXSS;
 use Exception;
 
@@ -56,20 +56,22 @@ use Exception;
  */
 class UserController extends BaseController
 {
+    public function usageSummary($request,$response,$args)
+    {
+        return $response->withHeader('Cache-Control','private, no-store')
+            ->withJson(\App\Services\PanelOps::trend($this->user));
+    }
+
     public function index($request, $response, $args)
     {
         $ssr_sub_token = LinkController::GenerateSSRSubCode($this->user->id, 0);
 
         $GtSdk = null;
         $recaptcha_sitekey = null;
-        $turnstile_site_key = null;
         if ($_ENV['enable_checkin_captcha'] == true) {
             switch ($_ENV['captcha_provider']) {
                 case 'recaptcha':
                     $recaptcha_sitekey = $_ENV['recaptcha_sitekey'];
-                    break;
-                case 'turnstile':
-                    $turnstile_site_key = $_ENV['turnstile_site_key'];
                     break;
                 case 'geetest':
                     $uid = time() . random_int(1, 10000);
@@ -116,7 +118,6 @@ class UserController extends BaseController
             ->assign('subUrl', $_ENV['subUrl'])
             ->registerClass('URL', URL::class)
             ->assign('recaptcha_sitekey', $recaptcha_sitekey)
-            ->assign('turnstile_site_key', $turnstile_site_key)
             ->assign('subInfo', LinkController::getSubinfo($this->user, 0))
             ->assign('getClient', $token)
             ->display('user/index.tpl');
@@ -923,10 +924,6 @@ class UserController extends BaseController
 
         $shop->buy($user);
 
-        if (MetronSetting::get('recharge_enable')){
-            Metron::recharge($shop->id, $user);
-        }
-
         $res['ret'] = 1;
         $res['msg'] = '购买成功';
 
@@ -1142,10 +1139,6 @@ class UserController extends BaseController
     {
         $user = $this->user;
         $pwd = Tools::genRandomChar(16);
-        $current_timestamp = time();
-        $new_uuid = Uuid::uuid3(Uuid::NAMESPACE_DNS, $user->email . '|' . $current_timestamp);
-        $otheruuid = User::where('uuid', $new_uuid)->first();
-
         if ($pwd == '') {
             $res['ret'] = 0;
             $res['msg'] = '密码不能为空';
@@ -1156,15 +1149,8 @@ class UserController extends BaseController
             $res['msg'] = '密码无效';
             return $response->withJson($res);
         }
-        if ($otheruuid != null) {
-            $res['ret'] = 0;
-            $res['msg'] = '目前出现一些问题，请稍后再试';
-            return $response->withJson($res);
-        }
-
-        $user->uuid = $new_uuid;
-        $user->save();
-        $user->updateSsPwd($pwd);
+        $user->passwd = $pwd;
+        $user->rotateCredentials(false);
         $res['ret'] = 1;
 
         Radius::Add($user, $pwd);
@@ -1240,16 +1226,6 @@ class UserController extends BaseController
                     } else {
                         $json = file_get_contents('https://recaptcha.net/recaptcha/api/siteverify?secret=' . $_ENV['recaptcha_secret'] . '&response=' . $recaptcha);
                         $ret = json_decode($json)->success;
-                    }
-                    break;
-                case 'turnstile':
-                    $turnstileResponse = $request->getParam('cf_turnstile_response');
-                    if ($turnstileResponse == '') {
-                        $ret = false;
-                    } else {
-                        $secretKey = $_ENV['turnstile_secret_key'];
-                        $result = Tools::requestTurnstile($secretKey, $turnstileResponse, $_SERVER['REMOTE_ADDR']);
-                        $ret = isset($result['success']) && $result['success'];
                     }
                     break;
                 case 'geetest':
@@ -1389,7 +1365,7 @@ class UserController extends BaseController
     public function resetURL($request, $response, $args)
     {
         $user = $this->user;
-        $user->clean_link();
+        $user->rotateCredentials(true);
         return $response->withStatus(302)->withHeader('Location', '/user');
     }
 

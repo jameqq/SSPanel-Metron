@@ -137,12 +137,6 @@
                                 </div>
 
                                 <div class="form-group form-group-label">
-                                    <label class="floating-label" for="custom_config">自定义配置（custom_config）</label>
-                                    <textarea class="form-control maxwidth-edit" id="custom_config" name="custom_config" rows="5">{$node->custom_config|escape:'html'}</textarea>
-                                    <p class="form-control-guide"><i class="material-icons">info</i>支持 JSON 字符串，将通过 API 下发给节点。</p>
-                                </div>
-
-                                <div class="form-group form-group-label">
                                     <label class="floating-label" for="class">节点等级</label>
                                     <input class="form-control maxwidth-edit" id="class" name="class" type="text"
                                            value="{$node->node_class}">
@@ -263,7 +257,6 @@
                     custom_method,
                     rate: $$getValue('rate'),
                     info: $$getValue('info'),
-                    custom_config: $$getValue('custom_config'),
                     type,
                     group: $$getValue('group'),
                     status: $$getValue('status'),

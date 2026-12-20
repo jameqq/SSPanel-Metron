@@ -7,7 +7,6 @@ use App\Controllers\BaseController;
 use App\Utils\URL;
 use App\Models\{Node, NodeInfoLog, StreamMedia};
 use App\Services\Config;
-use App\Utils\NodeConfigValidator;
 
 class NodeController extends BaseController
 {
@@ -74,8 +73,6 @@ class NodeController extends BaseController
             ],
         ];
 
-        $res['data']['custom_config'] = NodeConfigValidator::decodeCustomConfig($node->custom_config);
-
         if ($node->sort === 1){
             $server = explode(';', $node->server);
             if ($node->method === '2022-blake3-aes-128-gcm'){
@@ -91,37 +88,33 @@ class NodeController extends BaseController
                 'server_key' => $password,
                 'method' => $node->method,
             ];
-            if (empty($res['data']['custom_config'])) {
-                $res['data']['custom_config'] = $custom_config;
-            }
+            $res['data']['custom_config'] = $custom_config;
             $res['data']['version'] = '2023.7';
         }
 
-        return $this->echoJson($response, $res);
+        if ($node->custom_config !== null && $node->custom_config !== '') {
+            $custom = json_decode($node->custom_config);
+            if (is_object($custom) && count((array) $custom)) {
+                $res['data']['custom_config'] = $custom;
+                if (!in_array($node->sort, [16, 17, 18], true)) {
+                    $res['data']['version'] = '2023.7';
+                }
+            }
+        }
+        return $this->syncJson($request, $response, $res);
     }
 
     public function get_all_info($request, $response, $args)
     {
-        $node_id = $request->getParam('node_id');
-        if ($node_id){
-            $nodes = Node::where('node_ip', $node_id)->get();
-        } else {
-            $nodes = Node::where('node_ip', '<>', null)->where(
-                static function ($query) {
-                    $query->where('sort', '=', 0)
-                        ->orWhere('sort', '=', 10)
-                        ->orWhere('sort', '=', 12)
-                        ->orWhere('sort', '=', 13)
-                        ->orWhere('sort', '=', 14);
-                }
-            )->get();
-        }
-        if ($nodes == null) {
-            $res = [
-                'ret' => 0
-            ];
-            return $this->echoJson($response, $res);
-        }
+        $nodes = Node::where('node_ip', '<>', null)->where(
+            static function ($query) {
+                $query->where('sort', '=', 0)
+                    ->orWhere('sort', '=', 10)
+                    ->orWhere('sort', '=', 12)
+                    ->orWhere('sort', '=', 13)
+                    ->orWhere('sort', '=', 14);
+            }
+        )->get();
         $res = [
             'ret' => 1,
             'data' => $nodes

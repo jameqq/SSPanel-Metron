@@ -14,17 +14,14 @@
                 <div class="card">
                     <div class="card-main">
                         <div class="card-inner">
-                            <p>系统中金额流转记录。</p>
-                            <p>
-                                今日流水：￥{$user->calIncome("today")}<br/>
-                                昨日流水：￥{$user->calIncome("yesterday")}<br/>
-                                这月流水：￥{$user->calIncome("this month")}<br/>
-                                上月流水：￥{$user->calIncome("last month")}<br/>
-                                总共流水：￥{$user->calIncome("total")}
-                            </p>
-                            <p>显示表项:
-                                {include file='table/checkbox.tpl'}
-                            </p>
+                            <dl class="ad-metrics ad-income">
+                                <div><dt>今日流水</dt><dd>¥{$user->calIncome("today")}</dd></div>
+                                <div><dt>昨日流水</dt><dd>¥{$user->calIncome("yesterday")}</dd></div>
+                                <div><dt>本月流水</dt><dd>¥{$user->calIncome("this month")}</dd></div>
+                                <div><dt>上月流水</dt><dd>¥{$user->calIncome("last month")}</dd></div>
+                                <div><dt>累计流水</dt><dd>¥{$user->calIncome("total")}</dd></div>
+                            </dl>
+                            {include file='table/checkbox.tpl'}
                         </div>
                     </div>
                 </div>

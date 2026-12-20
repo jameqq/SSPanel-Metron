@@ -63,6 +63,7 @@
                             <div class="card">
                                 <div class="card-main">
                                     <div class="card-inner">
+                                        <h2 class="ad-title">节点连接</h2>
                                         <div class="form-group form-group-label">
                                             <label class="floating-label" for="name">节点名称</label>
                                             <input class="form-control maxwidth-edit" id="name" type="text" name="name">
@@ -77,8 +78,21 @@
                                                 <i class="material-icons">info</i>落地IP或域名;落地端口;订阅下发地址;订阅下发端口
                                             </p>
                                         </div>
-                                        <div class="form-group form-group-label">
-                                            <label class="floating-label" for="server">节点IP</label>
+                                        <link rel="stylesheet" href="/assets/node457/panel.css">
+<details class="op-editor" id="op-editor">
+<summary>协议参数 · 订阅预览 · XrayRP</summary>
+<div class="op-wrap">
+<p id="op-guide"></p><div class="op-grid"></div>
+<p>编辑参数将同步到上方节点地址。VLESS 加密请填客户端参数，切勿填入服务端私钥。</p>
+<label>后端专用 custom_config（可选 JSON 对象）<textarea rows="4" id="op-config" placeholder="留空沿用原有配置"></textarea></label>
+<p>只在后端支持时填写。该 JSON 不进入用户订阅，不能代替客户端参数。</p>
+<button type="button" id="op-preview">检查并预览订阅</button>
+<small>使用演示账号，预览仅代表面板输出。请勿对外分享。</small>
+<pre id="op-result" role="status" hidden></pre></div></details>
+<script defer src="/assets/node457/editor.js"></script>
+
+<div class="form-group form-group-label">
+                                            <label class="floating-label" for="node_ip">节点 IP</label>
                                             <input class="form-control maxwidth-edit" id="node_ip" name="node_ip" type="text">
                                             <p class="form-control-guide"><i class="material-icons">info</i>如果“节点地址”填写为域名，则此处的值会被忽视
                                             </p>
@@ -117,7 +131,7 @@
 
                                         <div class="form-group form-group-label">
                                             <label for="mu_only">
-                                                <label class="floating-label" for="sort">单端口多用户启用</label>
+                                                <label class="floating-label" for="mu_only">单端口多用户启用</label>
                                                 <select id="mu_only" class="form-control maxwidth-edit" name="is_multi_user">
                                                     <option value="-1">只启用普通端口</option>
                                                     <option value="0">单端口多用户与普通端口并存</option>
@@ -132,7 +146,8 @@
                             </div>
                             <div class="card">
                                 <div class="card-main">
-                                    <div class="card-inner">
+                                    <div class="card-inner ad-grid">
+                                        <h2 class="ad-title">多用户端口设置</h2>
                                         <p class="form-control-guide"><i class="material-icons">info</i>当设置为"只启用单端口多用户", 并且多用户端口不为 0 时, 下发该节点自定义配置</p>
                                         <div class="form-group form-group-label">
                                             <label class="floating-label" for="port">多用户端口</label>
@@ -180,6 +195,7 @@
                             <div class="card">
                                 <div class="card-main">
                                     <div class="card-inner">
+                                        <h2 class="ad-title">状态与使用限制</h2>
                                         <div class="form-group form-group-label">
                                             <div class="checkbox switch">
                                                 <label for="type">
@@ -189,6 +205,22 @@
                                             </div>
                                         </div>
 
+
+                                        <div class="form-group form-group-label">
+                                            <label class="floating-label" for="parent_node_search">搜索父节点（名称 / ID）</label>
+                                            <input id="parent_node_search" type="search" class="form-control maxwidth-edit" placeholder="例如：香港、590 或 #590" autocomplete="off" aria-describedby="parent_node_search_result">
+                                            <p class="form-control-guide" id="parent_node_search_result" role="status" aria-live="polite">输入名称或 ID，筛选下方父节点列表</p>
+                                        </div>
+                                        <div class="form-group form-group-label">
+                                            <label class="floating-label" for="parent_node_id">父节点（状态来源）</label>
+                                            <select id="parent_node_id" name="parent_node_id" class="form-control maxwidth-edit">
+                                                <option value="0">不继承，使用自身状态</option>
+                                                {foreach $parent_nodes as $parent_node}
+                                                    <option value="{$parent_node->id}">#{$parent_node->id} {$parent_node->name|escape:'html'}</option>
+                                                {/foreach}
+                                            </select>
+                                            <p class="form-control-guide"><i class="material-icons">info</i>选择后继承父节点的在线状态和在线人数；入口地址、端口和协议仍使用当前节点配置。父节点在线不代表中转入口畅通。</p>
+                                        </div>
 
                                         <div class="form-group form-group-label">
                                             <label class="floating-label" for="status">节点状态</label>
@@ -256,7 +288,7 @@
                                         </div>
 
                                         <div class="form-group form-group-label">
-                                            <label class="floating-label" for="node_speedlimit">节点排序</label>
+                                            <label class="floating-label" for="node_sort">节点排序</label>
                                             <input class="form-control maxwidth-edit" id="node_sort" type="text" value="0"
                                                    name="node_sort">
                                             <p class="form-control-guide"><i class="material-icons">info</i>数字越大越靠前</p>
@@ -337,6 +369,8 @@
                 dataType: "json",
                 data: {
                     name: $$getValue('name'),
+                    custom_config: document.getElementById('op-config').value,
+                    parent_node_id: $$getValue('parent_node_id'),
                     server: $$getValue('server'),
                     node_ip: $$getValue('node_ip'),
                     method: $$getValue('method'),
@@ -379,4 +413,43 @@
         }
     });
 
+</script>
+
+<script>
+{literal}
+(function () {
+    var search = document.getElementById('parent_node_search');
+    var select = document.getElementById('parent_node_id');
+    var result = document.getElementById('parent_node_search_result');
+    var options = Array.prototype.map.call(select.options, function (option) { return option.cloneNode(true); });
+    function filterParents() {
+        var selected = select.value;
+        var query = search.value.trim().toLocaleLowerCase().replace(/^#\s*/, '');
+        var count = 0;
+        var retained = false;
+        while (select.firstChild) select.removeChild(select.firstChild);
+        options.forEach(function (option) {
+            var matches = option.value !== '0' && (option.textContent.toLocaleLowerCase().indexOf(query) !== -1 || option.value.indexOf(query) !== -1);
+            if (matches) count++;
+            if (option.value === '0' || matches || option.value === selected) {
+                var copy = option.cloneNode(true);
+                if (query && option.value === selected && option.value !== '0' && !matches) {
+                    copy.textContent += '（当前已选）';
+                    retained = true;
+                }
+                select.appendChild(copy);
+            }
+        });
+        select.value = selected;
+        result.textContent = query ? '找到 ' + count + ' 个匹配节点' + (retained ? '；已保留当前选中的父节点' : '') : '共 ' + count + ' 个可选父节点，可按名称或 ID 搜索';
+    }
+    search.addEventListener('input', filterParents);
+    search.addEventListener('search', filterParents);
+    search.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') { event.preventDefault(); filterParents(); }
+    });
+    select.addEventListener('change', filterParents);
+    filterParents();
+})();
+{/literal}
 </script>

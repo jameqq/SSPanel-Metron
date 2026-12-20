@@ -28,13 +28,51 @@ class Node extends Model
     protected $connection = 'default';
 
     protected $table = 'ss_node';
+    protected $hidden = ['custom_config'];
 
     protected $casts = [
         'node_speedlimit' => 'float',
         'traffic_rate'    => 'float',
         'mu_only'         => 'int',
         'sort'            => 'int',
+        'parent_node_id'  => 'int',
     ];
+
+    public function setParentNode($parentId): ?string
+    {
+        if (!is_scalar($parentId) || !ctype_digit((string) $parentId)) {
+            return '请选择有效的父节点';
+        }
+        $parentId = (int) $parentId;
+        if ($parentId > 0) {
+            if ($parentId === (int) $this->id) {
+                return '不能选择自身作为父节点';
+            }
+            $parent = self::find($parentId);
+            if ($parent === null || (int) $parent->parent_node_id !== 0) {
+                return '父节点不存在或已继承其他节点，请选择主节点';
+            }
+            if ($this->id && self::where('parent_node_id', $this->id)->exists()) {
+                return '此节点已有入口节点，请先解除入口节点的关联';
+            }
+        }
+        $this->parent_node_id = $parentId;
+        return null;
+    }
+
+    public function getStatusSourceNode(): self
+    {
+        $parentId = (int) $this->parent_node_id;
+        if ($parentId === 0 || $parentId === (int) $this->id) {
+            return $this;
+        }
+        static $parents = null;
+        if ($parents === null) {
+            $parents = self::where('parent_node_id', 0)
+                ->get(['id', 'sort', 'node_heartbeat', 'parent_node_id'])->keyBy('id');
+        }
+        return $parents->get($parentId, $this);
+    }
 
     public function getLastNodeInfoLog()
     {
@@ -85,15 +123,19 @@ class Node extends Model
 
     public function getOnlineUserCount()
     {
-        $id = $this->attributes['id'];
+        $id = $this->getStatusSourceNode()->id;
+        static $counts = [];
+        if (array_key_exists($id, $counts)) {
+            return $counts[$id];
+        }
         $log = NodeOnlineLog::where('node_id', $id)->where('log_time', '>', time() - 300)->orderBy(
             'id',
             'desc'
         )->first();
         if ($log == null) {
-            return 0;
+            return $counts[$id] = 0;
         }
-        return $log->online_user;
+        return $counts[$id] = $log->online_user;
     }
 
     public function getSpeedtest()
@@ -135,6 +177,10 @@ class Node extends Model
 
     public function isNodeOnline()
     {
+        $source = $this->getStatusSourceNode();
+        if ($source !== $this) {
+            return $source->isNodeOnline();
+        }
         $delay = 300;
         if ($this->node_heartbeat === 0) {
             return false;
@@ -323,6 +369,8 @@ class Node extends Model
 
     public function getSS2022Item(User $user)
     {
+        // Multi-user identity headers are only defined for the AES variants.
+        if ($this->method === '2022-blake3-chacha20-poly1305') return null;
         $server = explode(';', $this->server);
         $item = [
             'id' => $this->id,
@@ -330,7 +378,8 @@ class Node extends Model
             'type' => 'ss',
             'address' => $server[2],
             'port' => (int) $server[3],
-            'passwd' => $user->getUuid(),
+            'passwd' => base64_encode(substr(md5($this->id), 0, $this->method === '2022-blake3-aes-128-gcm' ? 16 : 32))
+                . ':' . Tools::ss2022UserKey($user->getUuid(), $this->method),
             'method' => $this->method
         ];
 
@@ -404,7 +453,12 @@ class Node extends Model
         $item['port']     = (isset($opt['port']) ? (int) $opt['port'] : 443);
         $item['passwd']   = $user->getUuid();
         $item['host']     = $item['address'];
-        $item['net']	  = (isset($opt['grpc']) ? "grpc" :'');
+        $item['sni'] = $opt['sni'] ?? $opt['host'] ?? $item['address'];
+        $item['insecure'] = filter_var($opt['insecure'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $item['alpn'] = isset($opt['alpn']) ? explode(',', $opt['alpn']) : [];
+        $item['path'] = $opt['path'] ?? '';
+        $item['fp'] = $opt['fp'] ?? $opt['fingerprint'] ?? 'chrome';
+        $item['net']	  = (isset($opt['grpc']) ? 'grpc' : ($opt['type'] ?? $opt['net'] ?? 'tcp'));
         $item['servicename'] = (isset($opt['servicename']) ? $opt['servicename'] :'');
         $item['flow']	  = (isset($opt['flow']) ? $opt['flow'] :'');
         $xtls			= (isset($opt['enable_xtls']) ? $opt['enable_xtls'] :'');
@@ -426,16 +480,17 @@ class Node extends Model
         return [
             'remark' => ($emoji ? Tools::addEmoji($this->name) : $this->name),
             'type' => 'hysteria2',
-            'address' => $server[0],
-            'port' => isset($opt['port']) ? (int) $opt['port'] : 443,
+            'address' => !empty($opt['relayserver']) ? $opt['relayserver'] : $server[0],
+            'port' => (int) (!empty($opt['outside_port']) ? $opt['outside_port'] : ($opt['port'] ?? 443)),
             'passwd' => $user->getUuid(),
             'sni' => isset($opt['sni']) ? $opt['sni'] : $server[0],
             'alpn' => isset($opt['alpn']) ? explode(',', $opt['alpn']) : ['h3'],
-            'insecure' => isset($opt['insecure']) && (string) $opt['insecure'] === '1',
+            'insecure' => filter_var($opt['insecure'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'obfs' => isset($opt['obfs']) ? $opt['obfs'] : '',
             'obfs_password' => isset($opt['obfs_password']) ? $opt['obfs_password'] : '',
             'up_mbps' => isset($opt['upmbps']) ? (int) $opt['upmbps'] : 50,
             'down_mbps' => isset($opt['downmbps']) ? (int) $opt['downmbps'] : 200,
+            'ech' => isset($opt['ech']) ? $opt['ech'] : '',
         ];
     }
 
@@ -446,16 +501,17 @@ class Node extends Model
         return [
             'remark' => ($emoji ? Tools::addEmoji($this->name) : $this->name),
             'type' => 'tuic',
-            'address' => $server[0],
-            'port' => isset($opt['port']) ? (int) $opt['port'] : 443,
+            'address' => !empty($opt['relayserver']) ? $opt['relayserver'] : $server[0],
+            'port' => (int) (!empty($opt['outside_port']) ? $opt['outside_port'] : ($opt['port'] ?? 443)),
             'id' => $user->getUuid(),
             'passwd' => $user->passwd,
             'sni' => isset($opt['sni']) ? $opt['sni'] : $server[0],
             'alpn' => isset($opt['alpn']) ? explode(',', $opt['alpn']) : ['h3'],
-            'insecure' => isset($opt['insecure']) && (string) $opt['insecure'] === '1',
+            'insecure' => filter_var($opt['insecure'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'congestion_control' => isset($opt['congestion_control']) ? $opt['congestion_control'] : 'bbr',
             'udp_relay_mode' => isset($opt['udp_relay_mode']) ? $opt['udp_relay_mode'] : 'native',
-            'zero_rtt_handshake' => isset($opt['zero_rtt_handshake']) && (string) $opt['zero_rtt_handshake'] === '1',
+            'zero_rtt_handshake' => filter_var($opt['zero_rtt_handshake'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            'ech' => isset($opt['ech']) ? $opt['ech'] : '',
         ];
     }
 
@@ -466,12 +522,13 @@ class Node extends Model
         return [
             'remark' => ($emoji ? Tools::addEmoji($this->name) : $this->name),
             'type' => 'anytls',
-            'address' => $server[0],
-            'port' => isset($opt['port']) ? (int) $opt['port'] : 443,
+            'address' => !empty($opt['relayserver']) ? $opt['relayserver'] : $server[0],
+            'port' => (int) (!empty($opt['outside_port']) ? $opt['outside_port'] : ($opt['port'] ?? 443)),
             'passwd' => $user->getUuid(),
             'sni' => isset($opt['sni']) ? $opt['sni'] : $server[0],
             'alpn' => isset($opt['alpn']) ? explode(',', $opt['alpn']) : ['h2', 'http/1.1'],
-            'insecure' => isset($opt['insecure']) && (string) $opt['insecure'] === '1',
+            'insecure' => filter_var($opt['insecure'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            'ech' => isset($opt['ech']) ? $opt['ech'] : '',
         ];
     }
 }

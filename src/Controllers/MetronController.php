@@ -49,7 +49,6 @@ use App\Metron\{Metron, MtAuth, MtHttp, MtEmail};
 use voku\helper\AntiXSS;
 use TelegramBot\Api\BotApi;
 use Exception;
-use Ramsey\Uuid\Uuid;
 
 class MetronController extends BaseController
 {
@@ -327,12 +326,7 @@ class MetronController extends BaseController
                 $res['msg'] = '更新成功';
                 return $response->getBody()->write(json_encode($res));
             case 'sublink':
-                $user->uuid = Uuid::uuid3(
-                    Uuid::NAMESPACE_DNS,
-                    $user->pass . '|' . time()
-                )->toString();
-                $user->save();
-                $user->clean_link();
+                $user->rotateCredentials(true);
                 $res['ret'] = 1;
                 $res['msg'] = '重置成功';
                 return $response->getBody()->write(json_encode($res));
@@ -484,6 +478,10 @@ class MetronController extends BaseController
             $res = ['ret' => 0, 'msg' => '权限不足'];
             return $response->getBody()->write(json_encode($res));
         }
+        if (in_array((int) $node->sort, [11, 12, 14, 15, 16, 17, 18], true) && !$user->is_admin
+            && ((int) $node->type !== 1 || ($node->node_group != 0 && $user->node_group != $node->node_group))) {
+            return $response->getBody()->write(json_encode(['ret' => 0, 'msg' => '权限不足']));
+        }
 
         switch ($node->sort) {
             case '0':
@@ -526,12 +524,12 @@ class MetronController extends BaseController
                 break;
             case '11':
             case '12':
-                $info = $node->getV2RayItem($user);
+                $info = \App\Utils\AppURI::normalizeItem($node->getV2RayItem($user));
                 $res = [
                     'ret' => 1,
                     'sort' => (int)$node->sort,
                     'info' => $info,
-                    'url' => URL::getV2Url($user, $node),
+                    'url' => \App\Utils\AppURI::getV2RayNURI($info),
                 ];
                 break;
             case '13':
@@ -547,16 +545,17 @@ class MetronController extends BaseController
                 $res = [
                     'ret' => 1,
                     'sort' => 14,
+                    'url' => \App\Utils\AppURI::getV2RayNURI($info),
                     'info' => $info,
                 ];
                 break;
             case '15':
-                $info = $node->getV2RayItem($user);
+                $info = \App\Utils\AppURI::normalizeItem($node->getV2RayItem($user));
                 $res = [
                     'ret' => 1,
                     'sort' => 15,
                     'info' => $info,
-                    'url' => URL::getV2UrlVLESS($user, $node),
+                    'url' => \App\Utils\AppURI::getV2RayNURI($info),
                 ];
                 break;
             case '16':
@@ -565,6 +564,7 @@ class MetronController extends BaseController
                     'ret' => 1,
                     'sort' => 16,
                     'info' => $info,
+                    'url' => \App\Utils\AppURI::getV2RayNURI($info),
                 ];
                 break;
             case '17':
@@ -573,6 +573,7 @@ class MetronController extends BaseController
                     'ret' => 1,
                     'sort' => 17,
                     'info' => $info,
+                    'url' => \App\Utils\AppURI::getV2RayNURI($info),
                 ];
                 break;
             case '18':
@@ -581,6 +582,7 @@ class MetronController extends BaseController
                     'ret' => 1,
                     'sort' => 18,
                     'info' => $info,
+                    'url' => \App\Utils\AppURI::getV2RayNURI($info),
                 ];
                 break;
             default:
@@ -591,6 +593,9 @@ class MetronController extends BaseController
                 break;
         }
 
+        if (in_array((int) $node->sort, [11, 12, 14, 15, 16, 17, 18], true)) {
+            return $response->withHeader('Cache-Control', 'private, no-store')->withJson($res);
+        }
         return $response->getBody()->write(json_encode($res));
 
     }
@@ -899,31 +904,28 @@ class MetronController extends BaseController
                 }
                 break;
             case 'traffic_log':
-                if (!$getMeta['query']) {
-                    $query = TrafficLog::query()->where('user_id', $user->id)->where('log_time', '>', time() - 3 * 86400)->orderBy($field, $sort);
-                } else {
-                    if (isset($getMeta['query']['subscribe_type'])) {
-                        $query = UserSubscribeLog::query()->where('user_id', $user->id)->where('subscribe_type', $getMeta['query']['subscribe_type'])->orderBy($field, $sort);
-                        $query = TrafficLog::query()->where('user_id', $user->id)->where('log_time', '>', time() - 3 * 86400)->orderBy($field, $sort);
-                    }
-                }
+                $perpage = (int) $perpage;
+                $perpage = $perpage > 0 ? min(200, $perpage) : 200;
+                $page = max(1, (int) $page);
+                $sort = strtolower($sort) === 'asc' ? 'asc' : 'desc';
+                $field = in_array($field, ['id', 'log_time', 'node_id', 'rate', 'traffic'], true) ? $field : 'log_time';
+                $query = TrafficLog::where('user_id', $user->id)->where('log_time', '>', time() - 259200)->toBase();
                 $total = $query->count();
-
-                $logs = [];
-                $data = [];
-                if ($perpage != -1) {
-                    $logs = $query->skip(($page - 1) * $perpage)->limit($perpage)->get();
-                } else {
-                    $logs = $query->get();
+                $query->orderBy($field, $sort);
+                if ($field !== 'id') {
+                    $query->orderBy('id', $sort);
                 }
+                $logs = $query->forPage($page, $perpage)->get(['id', 'node_id', 'rate', 'u', 'd', 'log_time','received_at']);
+                $names = array_column(Node::whereIn('id', array_unique(array_column($logs, 'node_id')))->toBase()->get(['id', 'name']), 'name', 'id');
+                $data = [];
                 foreach ($logs as $log) {
-                    $dataarr['id'] = $log->id;
-                    $dataarr['node_id'] = $log->node_id;
-                    $dataarr['node_name'] = $log->node()->name;
-                    $dataarr['rate'] = $log->rate;
-                    $dataarr['traffic'] = $log->traffic;
-                    $dataarr['log_time'] = $log->log_time;
-                    $data[] = $dataarr;
+                    $log->node_name = $names[$log->node_id] ?? ('已删除节点 #' . $log->node_id);
+                    $log->traffic = Tools::flowAutoShow(round($log->u * $log->rate) + round($log->d * $log->rate));
+                    if ($log->received_at > $log->log_time + 120) {
+                        $log->traffic .= ' · 补报于 ' . date('m-d H:i',$log->received_at);
+                    }
+                    unset($log->u, $log->d);
+                    $data[] = $log;
                 }
                 break;
             case 'detect_log':
@@ -1335,23 +1337,16 @@ class MetronController extends BaseController
         $data = [];
         switch ($name) {
             case 'index_node_traffic':
-                $logs = TrafficLog::where('user_id', $user->id)->where('log_time', '>', time() - 3 * 86400)->orderBy('id', 'desc')->get();
+                $logs = \App\Services\PanelOps::trafficChart($user);
+                $names = array_column(Node::whereIn('id', array_column($logs, 'node_id'))->toBase()->get(['id', 'name']), 'name', 'id');
                 foreach ($logs as $log) {
-                    if (!isset($data[$log->node_id])) {
-                        $dataarr['node_name'] = $log->node()->name;
-                        $dataarr['ud'] = ($log->u + $log->d) * $log->rate;
-                        $dataarr['traffic'] = Tools::flowAutoShow($dataarr['ud']);
-                        $dataarr['mb'] = round($dataarr['ud'] / 1048576, 2);
-                        $data[$log->node_id] = $dataarr;
-                    } else {
-                        $data[$log->node_id]['ud'] = ($log->u + $log->d) * $log->rate + $data[$log->node_id]['ud'];
-                        $data[$log->node_id]['traffic'] = Tools::flowAutoShow($data[$log->node_id]['ud']);
-                        $data[$log->node_id]['mb'] = round($data[$log->node_id]['ud'] / 1048576, 2);
-                    }
-                }
-                foreach ($data as $da => $ta) {
-                    if ($ta['mb'] < 10) {
-                        unset($data[$da]);
+                    $bytes = (int) $log->billed;
+                    $mb = round($bytes / 1048576, 2);
+                    if ($mb >= 10) {
+                        $data[$log->node_id] = [
+                            'node_name' => $names[$log->node_id] ?? ('已删除节点 #' . $log->node_id),
+                            'ud' => $bytes, 'traffic' => Tools::flowAutoShow($bytes), 'mb' => $mb
+                        ];
                     }
                 }
                 if (empty($data)) {

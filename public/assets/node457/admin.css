@@ -1,0 +1,157 @@
+.admin-shell{--ad-ink:#1b3049;--ad-note:#607187;--ad-blue:#1f60c1;--ad-line:#e3eaf3;--ad-soft:#f4f7fb;--ad-pad:20px;--ad-gap:16px;background:#f5f7fb}
+.admin-shell .ui-header a[href="#ui_menu"]{color:#fff}
+.admin-shell .ui-header.affix:before{background:#24292e}
+.admin-shell #ui_menu .menu-content{padding:8px 10px 24px}
+.admin-shell #ui_menu .menu-logo{color:var(--ad-ink);font-weight:650}
+.admin-shell #ui_menu .menu-collapse a{border-radius:9px;line-height:24px;padding:10px 16px;font-size:14px;color:#465971}
+.admin-shell #ui_menu .menu-collapse a:hover{background:var(--ad-soft)}
+.admin-shell #ui_menu .menu-collapse [aria-current]{background:#e8f1ff;color:var(--ad-blue);font-weight:600}
+.admin-shell #ui_menu a[data-toggle=collapse]{font-size:13px;color:var(--ad-note);font-weight:600;padding:14px 10px 6px}
+.admin-shell main:not(#admin-dashboard){color:var(--ad-ink);font-variant-numeric:tabular-nums}
+.admin-shell main:not(#admin-dashboard) .ui-content-header{padding:76px 0 50px;margin-bottom:-34px;background:#24292e}
+.admin-shell .ad-top{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.admin-shell .ad-top:before,.admin-shell .ad-top:after{display:none}
+.admin-shell .ad-add{font-size:14px;font-weight:600;background:#fff;color:var(--ad-blue);border-radius:10px;padding:10px 15px;line-height:20px;white-space:nowrap;text-decoration:none}
+.admin-shell main:not(#admin-dashboard) .content-heading{font-size:26px;line-height:34px;font-weight:600;color:white;margin:0;letter-spacing:0;overflow-wrap:anywhere}
+.admin-shell main:not(#admin-dashboard)>.container{position:relative}
+.admin-shell main>.container>[class*="col-"]{padding:0;width:100%;float:none}
+.admin-shell .content-inner{min-width:0;margin:0 auto 48px}
+.admin-shell main:not(#admin-dashboard) .card,.admin-shell .content-inner>.table-responsive{background:#fff;color:var(--ad-ink);border:1px solid var(--ad-line);border-radius:16px;box-shadow:0 4px 16px #1834570b;margin:0 0 var(--ad-gap);min-width:0}
+.admin-shell main:not(#admin-dashboard) .card-inner{margin:var(--ad-pad);min-width:0;line-height:1.6;overflow-wrap:anywhere}
+.admin-shell .card-inner>p{font-size:14px;color:var(--ad-note);margin:0 0 12px;line-height:1.65}
+.admin-shell .card-inner>p:empty,.admin-shell .card-inner>p:last-child{margin:0}
+.admin-shell .card-inner p.card-heading,.admin-shell .ad-title{font-size:17px;font-weight:650;color:var(--ad-ink);line-height:1.5;letter-spacing:0;margin:0 0 14px;grid-column:1/-1}
+.admin-shell .card-inner.ad-grid>.ad-title{margin:0}
+.admin-shell .ad-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0 0 var(--ad-gap);gap:10px}
+.admin-shell .ad-metrics>div{padding:14px 18px;background:var(--ad-soft);border-radius:12px}
+.admin-shell .ad-metrics>div:first-child{background:#edf4ff}
+.admin-shell .ad-metrics dt,.admin-shell .ad-metrics dd{margin:0;padding:0;font-size:13px;line-height:1.5;color:var(--ad-note);font-weight:500;float:none;width:auto;text-align:left}
+.admin-shell .ad-metrics dd{font-size:22px;font-weight:650;color:var(--ad-ink);margin-top:4px}
+.admin-shell .ad-metrics>div:first-child dd{color:var(--ad-blue)}
+.admin-shell .ad-income{grid-template-columns:repeat(5,minmax(0,1fr))}
+.admin-shell .ad-income dd{font-size:18px}
+.admin-shell details.card{display:block}
+.admin-shell .ad-create,.admin-shell .ad-columns,.admin-shell #ops,.admin-shell .op-editor{border:1px solid var(--ad-line);border-radius:12px;background:#fff;margin:0;box-shadow:none;min-width:0}
+.admin-shell .ad-create+.ad-columns,.admin-shell .card-inner>:not(p)+.ad-columns{margin-top:12px}
+.admin-shell main :is(.ad-create,.ad-columns,#ops,#admin-review,.op-editor)>summary{display:list-item;list-style-position:inside;padding:12px 15px;cursor:pointer;font-size:14px;font-weight:600;line-height:22px;color:var(--ad-blue);background:#f7faff;border-radius:12px}
+.admin-shell main details[open]>summary{border-radius:12px 12px 0 0}
+.admin-shell #admin-review>div,.admin-shell .ad-create>.ad-grid{padding:var(--ad-pad)}
+.admin-shell .ad-create>p.form-control-guide{margin:0 var(--ad-pad) 12px}
+.admin-shell .ad-create>button,.admin-shell #admin-review>button{margin:0 var(--ad-pad) var(--ad-pad)}
+.admin-shell .ad-columns>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:6px 12px;padding:12px 16px}
+.admin-shell .ad-columns .checkbox-inline{margin:0;min-width:0;padding:0}
+.admin-shell .ad-columns label{display:block;line-height:22px;padding:7px 0 7px 30px;font-size:14px;white-space:normal;color:#40546d}
+.admin-shell .ad-columns label:focus-within{outline:2px solid #82afff;border-radius:5px}
+.admin-shell .ad-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px 22px}
+.admin-shell .ad-grid>div:only-of-type{grid-column:1/-1}
+.admin-shell .card-inner .form-group{min-width:0;margin:0}
+.admin-shell .card-inner:not(.ad-grid)>.form-group+.form-group{margin-top:17px}
+.admin-shell .card-inner .form-group-label .floating-label{display:block;position:static;transform:none;font-size:14px;font-weight:550;line-height:1.55;color:#354a64;white-space:normal;margin:0 0 6px;cursor:default}
+.admin-shell .card-inner .form-group>label:not(.floating-label){width:100%;margin:0;max-width:100%}
+.admin-shell .card-inner .form-control,.admin-shell .dataTables_wrapper .form-control,.admin-shell .modal .form-control{box-sizing:border-box;display:block;height:44px;min-width:0;width:100%;max-width:100%;padding:9px 12px;background-color:#f8fafd;border:1px solid #d7e1ee;border-radius:10px;color:var(--ad-ink);box-shadow:none;font-size:14px;line-height:22px;-webkit-text-fill-color:currentColor}
+.admin-shell .card-inner select.form-control,.admin-shell .dataTables_wrapper select.form-control{padding-right:30px;white-space:nowrap;text-overflow:ellipsis}
+.admin-shell .card-inner textarea.form-control,.admin-shell .modal textarea.form-control{min-height:100px;height:auto;resize:vertical}
+.admin-shell .card-inner .form-control::placeholder{color:#8192a9;opacity:1}
+.admin-shell .card-inner .form-control:focus,.admin-shell .dataTables_wrapper .form-control:focus,.admin-shell .modal .form-control:focus{border-color:#4686e1;background-color:#fff;box-shadow:0 0 0 3px #246add12}
+.admin-shell .card-inner .form-control:is([disabled],[readonly]){background-color:#eff2f6;color:#53657b}
+.admin-shell main .form-control-guide,.admin-shell .op-editor p{font-size:13px;color:var(--ad-note);line-height:1.6;margin:6px 0 0;overflow-wrap:anywhere}
+.admin-shell .card-inner .switch{margin:0;padding:8px 0;white-space:normal}
+.admin-shell .card-inner .switch label{line-height:24px;color:#364e6a;font-size:14px;white-space:normal}
+.admin-shell .card-inner input:checked+.switch-toggle{background-color:#bfd6fb}
+.admin-shell .card-inner input:checked+.switch-toggle:before{background-color:var(--ad-blue)}
+.admin-shell main .btn{font-weight:550;border-radius:10px;min-height:38px;line-height:20px;white-space:normal;padding:9px 15px;font-size:14px;box-shadow:none;text-transform:none}
+.admin-shell main .btn-brand,.admin-shell #submit,.admin-shell #quick_create_confirm{color:#fff;background:var(--ad-blue);border:0;min-height:44px}
+.admin-shell main #submit{max-width:400px;margin:0 auto}
+.admin-shell #admin-review>button{background:#eaf2ff;color:var(--ad-blue)}
+.admin-shell .modal-content{border-radius:16px}
+.admin-shell .modal-heading .modal-title{font-size:20px;line-height:1.5;margin:0;overflow-wrap:anywhere}
+.admin-shell .modal-inner{overflow-wrap:anywhere}
+.admin-shell .modal .form-group-label{margin:18px 0}
+.admin-shell .modal .form-group-label .floating-label{position:static;transform:none;line-height:1.5;margin-bottom:6px}
+.admin-shell .dataTables_wrapper{min-width:0;color:var(--ad-note);font-size:13px}
+.admin-shell .dataTables_wrapper .mdl-grid{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px var(--ad-pad);margin:0}
+.admin-shell .dataTables_wrapper .mdl-grid>.mdl-cell{width:auto;min-width:0;margin:0;padding:0;max-width:100%}
+.admin-shell .dataTables_wrapper .mdl-grid.dt-table{padding:0;display:block}
+.admin-shell .dataTables_wrapper .dt-table>.mdl-cell{width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+.admin-shell .dataTables_wrapper label{display:flex;align-items:center;gap:8px;font:inherit;margin:0}
+.admin-shell .dataTables_wrapper select.form-control{width:78px}
+.admin-shell .dataTables_wrapper input.form-control{width:clamp(200px,26vw,390px);margin:0;flex:1;min-width:0}
+.admin-shell .dataTables_wrapper .form-control{height:40px;padding-block:7px}
+.admin-shell .dataTables_wrapper .dataTables_info{padding:0;white-space:normal;font-size:13px}
+.admin-shell .dataTables_wrapper .pagination{margin:0;display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
+.admin-shell .dataTables_wrapper .pagination .mdl-button{min-width:36px;padding:0 10px;border-radius:9px;box-shadow:none;font-size:13px;height:36px;line-height:36px}
+.admin-shell .dataTables_wrapper .pagination .mdl-button--colored{background:var(--ad-blue);color:#fff}
+.admin-shell .dataTables_wrapper .ad-hint{display:block;padding:0 var(--ad-pad) 9px;color:var(--ad-note);font-size:12px}
+.admin-shell #table_1,.admin-shell #admin-review table{background:#fff;border:0;border-collapse:collapse;white-space:nowrap;width:100%;min-width:100%;text-align:left;font-size:14px;color:var(--ad-ink)}
+.admin-shell #table_1{width:max-content!important;max-width:none!important}
+.admin-shell .card-inner .switch .switch-toggle{top:50%;transform:translateY(-50%)}
+.admin-shell #table_1 tfoot{display:none}
+.admin-shell #table_1 tr{height:auto}
+.admin-shell #table_1 th,.admin-shell #table_1 td,.admin-shell #admin-review :is(td,th){padding:12px 15px;line-height:22px;height:auto;text-align:left;border:0;border-block:1px solid var(--ad-line);vertical-align:middle}
+.admin-shell #table_1 th,.admin-shell #admin-review th{font-weight:600;font-size:13px;color:#475e79;background-color:#f2f6fb}
+.admin-shell #table_1 th:is(.email,.user_name,.name,.node_name,.class_expire,.expire_in,.reg_date){min-width:155px}
+.admin-shell #table_1 th.email{min-width:214px}
+.admin-shell #table_1 th:not(.sorting_disabled){padding-right:32px}
+.admin-shell #table_1 td{white-space:normal;min-width:76px;max-width:360px;word-break:keep-all;overflow-wrap:break-word}
+.admin-shell #table_1 td .btn{min-height:34px;padding:6px 10px;margin:2px;font-size:13px;white-space:nowrap}
+.admin-shell #table_1 tbody tr:hover{background-color:#f8fbff}
+.admin-shell #admin-review .table-responsive{box-shadow:none;border:1px solid var(--ad-line);border-radius:10px;margin:10px 0;overflow:auto}
+.admin-shell #admin-review h5{font-size:15px;line-height:1.5;margin:16px 0 5px}
+.admin-shell #admin-review small{color:var(--ad-note);font-size:13px}
+.admin-shell #ops .op-line{min-width:0}
+.admin-shell #ops .op-line>*,.admin-shell #ops .op-line #op-input>*{min-width:0;max-width:100%;box-sizing:border-box}
+.admin-shell #ops button,.admin-shell #ops select,.admin-shell #ops input:not([type=checkbox]),.admin-shell .op-editor button{border-radius:9px;min-height:40px;font-size:14px}
+.admin-shell #ops .op-table{border-radius:10px}
+.admin-shell #ops .op-line small{font-size:13px;color:var(--ad-note)}
+.admin-shell .op-editor{margin:12px 0}
+.admin-shell .op-editor .op-grid{margin-inline:12px}
+.admin-shell .op-editor p,.admin-shell .op-editor>button{margin:10px 12px}
+.admin-shell .ui-footer{font-size:13px;color:var(--ad-note)}
+@media(max-width:959px){
+ .admin-shell{--ad-pad:16px;--ad-gap:14px}
+ .admin-shell .ad-income{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .admin-shell .ad-metrics>div{padding:10px 12px}
+ .admin-shell .ad-metrics dd{font-size:18px}
+ .admin-shell .ad-income dd{font-size:16px}
+ .admin-shell .dataTables_wrapper .mdl-grid:last-child{justify-content:center;flex-direction:column}
+}
+@media(max-width:640px){
+ .admin-shell{--ad-pad:14px;--ad-gap:12px}
+ .admin-shell main:not(#admin-dashboard) .ui-content-header{padding:68px 0 43px;margin-bottom:-30px}
+ .admin-shell main:not(#admin-dashboard) .content-heading{font-size:23px;line-height:30px}
+ .admin-shell main:not(#admin-dashboard) .container{padding-inline:12px}
+ .admin-shell .ad-grid{grid-template-columns:minmax(0,1fr);gap:14px}
+ .admin-shell .ad-title{font-size:16px}
+ .admin-shell .ad-metrics{gap:6px}
+ .admin-shell .ad-metrics dt{font-size:12px}
+ .admin-shell .ad-metrics>div{padding:10px 8px}
+ .admin-shell .ad-income{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .admin-shell .ad-income>div:last-child{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+ .admin-shell .ad-columns>div{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px;gap:4px}
+ .admin-shell .ad-columns label{font-size:13px}
+ .admin-shell .ad-create>button{width:calc(100% - 2 * var(--ad-pad))}
+ .admin-shell .card-inner .form-control,.admin-shell .modal .form-control,.admin-shell .dataTables_wrapper .form-control{font-size:16px}
+ .admin-shell .dataTables_wrapper .mdl-grid:first-child{display:grid;grid-template-columns:minmax(0,1fr)}
+ .admin-shell .dataTables_wrapper .mdl-grid:first-child>.mdl-cell:last-child{grid-row:1}
+ .admin-shell .dataTables_wrapper .dataTables_filter label{white-space:nowrap}
+ .admin-shell .dataTables_wrapper .pagination{gap:3px}
+ .admin-shell .dataTables_wrapper .pagination .mdl-button{min-width:31px;padding:0 7px}
+ .admin-shell .dataTables_wrapper .dataTables_info{text-align:center}
+ .admin-shell #table_1 td,.admin-shell #table_1 th{padding:10px 12px}
+ .admin-shell #table_1 td{max-width:260px;min-width:96px}
+ .admin-shell #table_1 td:first-child{min-width:74px}
+ .admin-shell #ops .op-wrap{padding:0 10px 12px}
+ .admin-shell #ops .op-line{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .admin-shell #ops .op-line>*{grid-column:1/-1;width:100%}
+ .admin-shell #ops .op-line select,.admin-shell #ops .op-line #op-all,.admin-shell #ops .op-line #op-none{grid-column:auto}
+ .admin-shell #ops #op-input>*{width:100%}
+ .admin-shell #ops #op-field{grid-column:1/-1}
+ .admin-shell .modal-dialog{max-width:calc(100% - 24px);margin:12px auto}
+ .admin-shell .ui-footer{overflow-wrap:anywhere}
+}
+@media(max-width:359px){
+ .admin-shell{--ad-pad:12px}
+ .admin-shell main:not(#admin-dashboard) .container{padding-inline:10px}
+ .admin-shell .ad-metrics dd{font-size:16px}
+ .admin-shell .ad-metrics>div{padding:9px 6px}
+}

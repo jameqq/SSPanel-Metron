@@ -12,6 +12,7 @@ use App\Models\{
     NodeOnlineLog
 };
 use App\Utils\Tools;
+use App\Services\PanelOps;
 use App\Metron\{Metron, MtAuth};
 
 class UserController extends BaseController
@@ -41,8 +42,10 @@ class UserController extends BaseController
                 return $this->echoJson($response, $res);
             }
         }
-        $node->node_heartbeat = time();
-        $node->save();
+        if ((int)$node->node_heartbeat < time()-10) {
+            $node->node_heartbeat = time();
+            $node->save();
+        }
 
         // 节点流量耗尽则返回 null
         if (($node->node_bandwidth_limit != 0) && $node->node_bandwidth_limit < $node->node_bandwidth) {
@@ -66,6 +69,7 @@ class UserController extends BaseController
          * 1. 请不要把管理员作为单端口承载用户
          * 2. 请不要把真实用户作为单端口承载用户
          */
+        $sync = $request->getHeaderLine('X-XrayRP-Sync') === '2';
         $users_raw = User::where(
             static function ($query) use ($node) {
                 $query->where(
@@ -88,18 +92,37 @@ class UserController extends BaseController
                 )->orwhere('is_admin', 1);
             }
         )
-            ->where('enable', 1)->where('expire_in', '>', date('Y-m-d H:i:s'))->get();
+            ->where('enable', 1)->where('expire_in', '>', date('Y-m-d H:i:s'))
+            ->toBase()->get([
+                'id', 'email', 'passwd', 'uuid', 'u', 'd', 'transfer_enable', 'port',
+                'method', 'node_speedlimit', 'node_connector', 'protocol', 'protocol_param',
+                'obfs', 'obfs_param', 'forbidden_ip', 'forbidden_port', 'disconnect_ip', 'is_multi_user'
+            ]);
 
-        $users = array();
-
-        $key_list = array(
-            'email', 'method', 'obfs', 'obfs_param', 'protocol', 'protocol_param',
-            'forbidden_ip', 'forbidden_port', 'node_speedlimit', 'disconnect_ip',
-            'is_multi_user', 'id', 'port', 'passwd', 'u', 'd', 'node_connector',
-            'sort', 'uuid'
-        );
-
+        $db = $node->getConnection();
+        $skip = $alive = $local = [];
+        if ($sync) {
+            $response = $response->withHeader('X-Traffic-Protocol', '2');
+            $db->table('sspanel_uuid_refresh')->where('node_id', $node_id)->where('expires', '>', time())->delete();
+            [$alive,$local] = PanelOps::online($db,$node_id);
+        } elseif (in_array((int) $node->sort, [11, 14, 15], true)) {
+            $pending = $db->table('sspanel_uuid_refresh')->where('node_id', $node_id)->where('expires', '>', time());
+            if ($pending->exists()) {
+                $skip = $db->transaction(static function () use ($pending) {
+                    $ids = array_column((clone $pending)->lockForUpdate()->get(['user_id']), 'user_id');
+                    if ($ids) {
+                        $pending->whereIn('user_id', $ids)->delete();
+                    }
+                    return array_flip($ids);
+                });
+                $response = $response->withHeader('Cache-Control', 'private, no-store');
+            }
+        }
+        $users = [];
         foreach ($users_raw as $user_raw) {
+            if (isset($skip[$user_raw->id])) {
+                continue;
+            }
             if ($user_raw->transfer_enable <= $user_raw->u + $user_raw->d) {
                 if ($_ENV['keep_connect'] === true) {
                     // 流量耗尽用户限速至 1Mbps
@@ -118,17 +141,29 @@ class UserController extends BaseController
                     $user_raw->port = ($user_raw->port + $muPort['type']);
                 }
             }
-            $user_raw = Tools::keyFilter($user_raw, $key_list);
+            // Match User::$casts without hydrating an Eloquent model for every account.
+            unset($user_raw->transfer_enable);
+            $user_raw->u = (float) $user_raw->u;
+            $user_raw->d = (float) $user_raw->d;
+            $user_raw->port = (int) $user_raw->port;
+            $user_raw->is_multi_user = (int) $user_raw->is_multi_user;
+            $user_raw->node_speedlimit = (float) $user_raw->node_speedlimit;
             if ($node->sort == 14) {
                 $user_raw->sha224uuid = hash('sha224', $user_raw->uuid);
             }
-            if ($node->sort === 1){
-                $user_raw->passwd = $user_raw->uuid;
+            if ((int) $node->sort === 1){
+                $user_raw->passwd = Tools::ss2022UserKey($user_raw->uuid, $node->method);
+            }
+            if ($sync) {
+                $user_raw->node_iplimit = (int) $user_raw->node_connector;
+                $user_raw->alive_ip = $user_raw->node_iplimit > 0 ? ($alive[$user_raw->id] ?? 0) : 0;
+                $user_raw->local_alive_ip = $user_raw->node_iplimit > 0 ? ($local[$user_raw->id] ?? 0) : 0;
+                unset($user_raw->u, $user_raw->d);
             }
             $users[] = $user_raw;
         }
 
-        if($node->port != 0 && $node->mu_only == 1){
+        if ($users && $node->port != 0 && $node->mu_only == 1) {
             $diffPort = clone $users[count($users) - 1];
             $msg = Metron::node_Config($diffPort, $node);
             array_push($users, $msg);
@@ -138,16 +173,46 @@ class UserController extends BaseController
             'ret' => 1,
             'data' => $users
         ];
-        return $this->echoJson($response, $res);
+        if ($sync) {
+            $reply = PanelOps::sync($db,$node_id,$users,$request,$response);
+            if ($reply !== null) return $reply;
+        }
+        return $this->syncJson($request, $response, $res);
+    }
+
+    public function addTrafficV2($request, $response, $args)
+    {
+        $batch = $request->getParsedBody();
+        if (is_int($batch['period_end']??null) && $batch['period_end']>time()+120) {
+            return $response->withHeader('X-Clock-Skew','1')->withJson(['ret'=>0],422);
+        }
+        if (!is_array($batch) || !is_string($batch['report_id'] ?? null)
+            || !preg_match('/^[a-f0-9]{32}$/D', $batch['report_id'])
+            || !is_int($batch['period_start'] ?? null) || !is_int($batch['period_end'] ?? null)
+            || $batch['period_start'] <= 0 || $batch['period_start'] > $batch['period_end']
+            || $batch['period_end'] > time() + 120 || !is_array($batch['data'] ?? null) || !$batch['data']) {
+            return $response->withJson(['ret' => 0], 422);
+        }
+        foreach ($batch['data'] as $row) {
+            if (!is_int($row['user_id'] ?? null) || $row['user_id'] <= 0
+                || !is_int($row['u'] ?? null) || !is_int($row['d'] ?? null) || $row['u'] < 0 || $row['d'] < 0) {
+                return $response->withJson(['ret' => 0], 422);
+            }
+        }
+        return $this->recordTraffic($request, $response, $batch);
     }
 
     //   Update Traffic
     public function addTraffic($request, $response, $args)
     {
+        return $this->recordTraffic($request, $response, null);
+    }
+
+    private function recordTraffic($request, $response, $batch)
+    {
         $params = $request->getQueryParams();
 
-        $data = $request->getParam('data');
-        $this_time_total_bandwidth = 0;
+        $data = $batch['data'] ?? $request->getParam('data');
         $node_id = $params['node_id'];
         if ($node_id == '0') {
             $node = Node::where('node_ip', $_SERVER['REMOTE_ADDR'])->first();
@@ -162,51 +227,105 @@ class UserController extends BaseController
             return $this->echoJson($response, $res);
         }
 
-        if (count($data) > 0) {
+        $db = $node->getConnection();
+        $ok = $db->transaction(static function () use ($db, $data, $node, $node_id, $batch) {
+            $now = time();
+            $end = $batch['period_end'] ?? $now;
+            if ($batch !== null) {
+                $digest = hash('sha256', json_encode($batch));
+                $inserted = $db->affectingStatement('INSERT IGNORE INTO sspanel_traffic_batches
+                    (node_id, report_id, digest, period_start, period_end, received_at)
+                    VALUES (?, ?, ?, ?, ?, ?)', [$node_id, $batch['report_id'], $digest, $batch['period_start'], $end, $now]);
+                if (!$inserted) {
+                    $prior = $db->table('sspanel_traffic_batches')->where('node_id', $node_id)
+                        ->where('report_id', $batch['report_id'])->lockForUpdate()->first();
+                    return $prior && hash_equals($prior->digest, $digest);
+                }
+            }
+            $resets = [];
+            $total = 0;
+            $rows = [];
+            // Lock accounts in primary-key order even when nodes report them in different orders.
+            $charges = [];
+            $rate = $node->traffic_rate;
+            if ($batch !== null && $end < $now) {
+                $rate = $db->table('ops_rate')->where('node_id',$node_id)->where('since','<=',$end)
+                    ->orderBy('since','desc')->value('rate') ?? $rate;
+            }
+            $raw = $rawUp = $expected = [];
+            if ($data) {
+                $ids = array_unique(array_column($data, 'user_id'));
+                $users = $db->table('user')->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get(explode(',', PanelOps::FIELDS));
+                foreach ($users as $user) {
+                    $charges[$user->id] = [0, 0];
+                    $resets[$user->id] = PanelOps::roll($db,$user,$now);
+                    $raw[$user->id] = $rawUp[$user->id] = 0;
+                    $expected[$user->id] = $resets[$user->id] > (int)$user->traffic_reset_at ? 0 : $user->u+$user->d;
+                }
+            }
             foreach ($data as $log) {
-                $u = $log['u'];
-                $d = $log['d'];
-                $user_id = $log['user_id'];
-
-                $user = User::find($user_id);
-
-                if ($user == null) {
+                $id = (int) $log['user_id'];
+                if (!isset($charges[$id])) {
                     continue;
                 }
-
-                $user->t = time();
-                $user->u += $u * $node->traffic_rate;
-                $user->d += $d * $node->traffic_rate;
-                $this_time_total_bandwidth += $u + $d;
-                if (!$user->save()) {
-                    $res = [
-                        'ret' => 0,
-                        'data' => 'update failed',
-                    ];
-                    return $this->echoJson($response, $res);
-                }
-
-                // log
-                $traffic = new TrafficLog();
-                $traffic->user_id = $user_id;
-                $traffic->u = $u;
-                $traffic->d = $d;
-                $traffic->node_id = $node_id;
-                $traffic->rate = $node->traffic_rate;
-                $traffic->traffic = Tools::flowAutoShow(($u + $d) * $node->traffic_rate);
-                $traffic->log_time = time();
-                $traffic->save();
+                $u = $log['u'];
+                $d = $log['d'];
+                // Keep per-record BIGINT rounding, including half-rate nodes.
+                $up = (int) round($u * $rate);
+                $down = (int) round($d * $rate);
+                $charges[$id][0] += $up;
+                $charges[$id][1] += $down;
+                $raw[$id] += $u + $d;
+                $rawUp[$id] += $u;
+                $total += $u + $d;
+                $debit = $batch !== null && $end < $resets[$id] ? 0 : $up+$down;
+                $expected[$id] += $debit;
+                $rows[] = [
+                    'user_id' => $id, 'node_id' => $node_id, 'u' => $u, 'd' => $d,
+                    'rate' => $rate, 'traffic' => Tools::flowAutoShow($up + $down),
+                    'log_time' => $end, 'received_at' => $now,
+                    'bill_up'=>$up,'bill_down'=>$down,'charged'=>$debit,
+                    'sample_start'=>$batch['period_start']??null,
+                    'batch_ref'=>$batch===null?null:hex2bin($batch['report_id'])
+                ];
             }
+            foreach ($charges as $id => [$up, $down]) {
+                // A sample spanning the boundary has no per-second detail. Use its end time.
+                if ($batch !== null && $end < $resets[$id]) {
+                    continue;
+                }
+                $priorDay = $end < strtotime('today', $now) ? $up + $down : 0;
+                $db->update('UPDATE `user` SET t = GREATEST(t, ?), u = u + ?, d = d + ?, last_day_t = last_day_t + ? WHERE id = ?', [
+                    min($end, $now), $up, $down, $priorDay, $id
+                ]);
+            }
+            foreach (array_chunk($rows, 500) as $chunk) {
+                TrafficLog::insert($chunk);
+            }
+            if ($expected) {
+                foreach ($db->table('user')->whereIn('id',array_keys($expected))->get(['id','u','d']) as $after) {
+                    $diff = ($after->u+$after->d)-$expected[$after->id];
+                    if ($diff) PanelOps::event($db,$after->id,'debit_diff',['node'=>$node_id,'difference'=>$diff]);
+                }
+            }
+            PanelOps::usage($db,$node_id,$charges,$raw,$resets,$end,$now,$rawUp);
+            if ($total) {
+                $db->table('ss_node')->where('id', $node_id)->increment('node_bandwidth', $total);
+            }
+            if ($batch === null && !$db->table('ss_node_online_log')->where('node_id', $node_id)
+                ->where('log_time', '>=', $now - 90)->where('from_alive', 1)->exists()) {
+                NodeOnlineLog::insert([
+                    'node_id' => $node_id, 'online_user' => count($charges), 'log_time' => $now
+                ]);
+            }
+            return true;
+        },3);
+        if (!$ok) {
+            return $response->withJson(['ret' => 0], 409);
         }
-
-        $node->node_bandwidth += $this_time_total_bandwidth;
-        $node->save();
-
-        $online_log = new NodeOnlineLog();
-        $online_log->node_id = $node_id;
-        $online_log->online_user = count($data);
-        $online_log->log_time = time();
-        $online_log->save();
+        if ($batch !== null) {
+            $response = $response->withHeader('X-Traffic-Ack', $batch['report_id']);
+        }
 
         $res = [
             'ret' => 1,
@@ -233,20 +352,22 @@ class UserController extends BaseController
             ];
             return $this->echoJson($response, $res);
         }
-        if (count($data) > 0) {
-            foreach ($data as $log) {
-                $ip = $log['ip'];
-                $userid = $log['user_id'];
-
-                // log
-                $ip_log = new Ip();
-                $ip_log->userid = $userid;
-                $ip_log->nodeid = $node_id;
-                $ip_log->ip = $ip;
-                $ip_log->datetime = time();
-                $ip_log->save();
+        $now = time();
+        $online = [];
+        foreach (array_chunk($data ?? [], 500) as $chunk) {
+            $rows = [];
+            foreach ($chunk as $log) {
+                $online[(int) $log['user_id']] = true;
+                $rows[] = [
+                    'userid' => $log['user_id'], 'nodeid' => $node_id,
+                    'ip' => $log['ip'], 'datetime' => $now
+                ];
             }
+            Ip::insert($rows);
         }
+        NodeOnlineLog::insert([
+            'node_id' => $node_id, 'online_user' => count($online), 'log_time' => $now, 'from_alive' => 1
+        ]);
 
         $res = [
             'ret' => 1,

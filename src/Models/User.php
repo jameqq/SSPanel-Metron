@@ -335,21 +335,43 @@ class User extends Model
     public function online_ip_count()
     {
         $uid = $this->attributes['id'];
-        $total = Ip::where('datetime', '>=', time() - 90)->where('userid', $uid)->orderBy('userid', 'desc')->get();
-        $unique_ip_list = array();
-        foreach ($total as $single_record) {
-            $single_record->ip = Tools::getRealIp($single_record->ip);
-            $is_node = Node::where('node_ip', $single_record->ip)->first();
-            if ($is_node) {
-                continue;
-            }
-
-            if (!in_array($single_record->ip, $unique_ip_list)) {
-                $unique_ip_list[] = $single_record->ip;
+        $ips = Ip::where('datetime', '>=', time() - 90)->where('userid', $uid)->distinct()->toBase()->get(['ip']);
+        $nodes = array_flip(array_column(Node::query()->toBase()->get(['node_ip']), 'node_ip'));
+        $unique = [];
+        foreach ($ips as $row) {
+            $ip = Tools::getRealIp($row->ip);
+            if (!isset($nodes[$ip])) {
+                $unique[$ip] = true;
             }
         }
+        return count($unique);
+    }
 
-        return count($unique_ip_list);
+    public function rotateCredentials($resetLink)
+    {
+        $db = $this->getConnection();
+        $db->transaction(function () use ($db, $resetLink) {
+            $this->uuid = \Ramsey\Uuid\Uuid::uuid4()->toString();
+            if (!$this->save()) {
+                throw new \RuntimeException('UUID update failed');
+            }
+            if ($resetLink) {
+                $this->clean_link();
+            }
+            $db->table('ops_target')->where('user_id',$this->id)->delete();
+            $db->statement('INSERT INTO ops_target (node_id,user_id,changed)
+                SELECT id,?,? FROM ss_node WHERE sort IN (1,11,14,15,16,17,18)
+                AND node_heartbeat>? AND COALESCE(parent_node_id,0)=0 AND type=1
+                AND ((node_class<=? AND (node_group=0 OR node_group=?)) OR ?=1)',
+                [$this->id,time(),time()-300,$this->class,$this->node_group,(int)$this->is_admin]);
+            // Older XrayR versions compare only user IDs. On the next legacy
+            // poll remove this user once, then return the new credentials.
+            $now = time();
+            $db->statement('INSERT INTO sspanel_uuid_refresh (node_id, user_id, expires)
+                SELECT id, ?, ? FROM ss_node WHERE sort IN (11,14,15) AND node_heartbeat > ?
+                AND COALESCE(parent_node_id,0) = 0
+                ON DUPLICATE KEY UPDATE expires = ?', [$this->id, $now + 240, $now - 300, $now + 240]);
+        });
     }
 
     public function kill_user()
@@ -851,6 +873,9 @@ class User extends Model
      */
     public function valid_use_loop(): string
     {
+        if ((int)$this->auto_reset_day > 0) {
+            return date('Y-m-d', \App\Services\PanelOps::window((int)$this->auto_reset_day, time())[1]);
+        }
         if (MetronSetting::get('auto_reset_mode') == 'metron') {
             $bought = Bought::where('userid', $this->id)->where('usedd', 1)->first();
             if ($bought) {

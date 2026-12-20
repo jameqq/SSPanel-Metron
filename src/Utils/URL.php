@@ -78,14 +78,11 @@ class URL
 
     public static function parse_args($origin)
     {
-        // parse xxx=xxx|xxx=xxx to array(xxx => xxx, xxx => xxx)
-        $args_explode = explode('|', $origin);
-
         $return_array = [];
-        foreach ($args_explode as $arg) {
-            $split_point = strpos($arg, '=');
-
-            $return_array[substr($arg, 0, $split_point)] = substr($arg, $split_point + 1);
+        foreach (explode('|', $origin) as $arg) {
+            $pair = explode('=', $arg, 2);
+            if (count($pair) !== 2 || trim($pair[0]) === '') continue;
+            $return_array[trim($pair[0])] = $pair[1];
         }
 
         return $return_array;
@@ -233,14 +230,14 @@ class URL
 
         switch ($Rule['type']) {
             case 'ss':
-                $sort = [0, 10, 13];
+                $sort = [0, 1, 10, 13];
                 $is_ss = [1];
                 break;
             case 'ssr':
                 $sort = [0, 10];
                 break;
             case 'vmess':
-                $sort = [1, 11, 12, 14, 16, 17, 18];
+                $sort = [11, 12];
                 break;
             case 'vless':
                 $sort = [15];
@@ -321,8 +318,14 @@ class URL
                     18 => 'getAnyTlsItem',          // AnyTLS
                 ];
                 $class = $node_class[$node->sort];
-                $item = $node->$class($user, 0, 0, 0, $emoji);
+                $item = in_array((int) $node->sort, [16, 17, 18], true)
+                    ? $node->$class($user, $emoji)
+                    : $node->$class($user, 0, 0, 0, $emoji);
                 if ($item != null) {
+                    if (!empty($Rule['_subscription_sort'])) {
+                        $item['_node_sort'] = (int) $node->node_sort;
+                        $item['_node_name'] = $node->name;
+                    }
                     $return_array[] = $item;
                 }
                 continue;

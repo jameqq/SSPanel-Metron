@@ -42,14 +42,15 @@ class Job extends Command
 {
     public $description = ''
     . '├─=: php xcat Job [选项]' . PHP_EOL
-    . '│ ├─ UserGa                  - 二次验证' . PHP_EOL
-    . '│ ├─ DailyJob                - 每日任务' . PHP_EOL
-    . '│ ├─ CheckJob                - 检查任务，每分钟' . PHP_EOL
-    . '│ ├─ CheckUserClassExpire    - 检查用户会员等级过期任务，每分钟' . PHP_EOL
-    . '│ ├─ CheckUserExpire         - 检查账号过期任务，每小钟' . PHP_EOL
-    . '│ ├─ UserJob                 - 用户账户相关任务，每小时' . PHP_EOL
-    . '│ ├─ updatedownload          - 检查客户端更新' . PHP_EOL
-    . '│ ├─ SendMail                - 批量发送邮件' . PHP_EOL;
+    . '│\t├─ UserGa                  - 二次验证' . PHP_EOL
+    . '│\t├─ CleanLogs              - 分批清理过期日志' . PHP_EOL
+    . '│\t├─ DailyJob                - 每日任务' . PHP_EOL
+    . '│\t├─ CheckJob                - 检查任务，每分钟' . PHP_EOL
+    . '│\t├─ CheckUserClassExpire    - 检查用户会员等级过期任务，每分钟' . PHP_EOL
+    . '│\t├─ CheckUserExpire         - 检查账号过期任务，每小钟' . PHP_EOL
+    . '│\t├─ UserJob                 - 用户账户相关任务，每小时' . PHP_EOL
+    . '│\t├─ updatedownload          - 检查客户端更新' . PHP_EOL
+    . '│\t├─ SendMail                - 批量发送邮件' . PHP_EOL;
 
     public function boot()
     {
@@ -65,6 +66,30 @@ class Job extends Command
         }
     }
 
+    public function CleanLogs()
+    {
+        $cutoff = time() - 3 * 86400;
+        foreach ([NodeInfoLog::class, NodeOnlineLog::class, TrafficLog::class] as $model) {
+            $total = 0;
+            do {
+                $deleted = $model::where('log_time', '<', $cutoff)
+                    ->orderBy('log_time')->limit(500)->delete();
+                $total += $deleted;
+                if ($deleted === 500) {
+                    usleep(100000);
+                }
+            } while ($deleted === 500);
+            echo $model . ' deleted=' . $total . PHP_EOL;
+        }
+
+        $db = new DatatablesHelper();
+
+        $tools = new Tools();
+        $tools->reset_auto_increment($db, 'user_traffic_log');
+        $tools->reset_auto_increment($db, 'ss_node_online_log');
+        $tools->reset_auto_increment($db, 'ss_node_info');
+    }
+
     /**
      * 每日任务
      *
@@ -75,8 +100,8 @@ class Job extends Command
         ini_set('memory_limit', '-1');
 
         // 重置节点流量
-        Node::whereIn('sort', [0, 10, 11, 12, 13, 14, 15])
-            ->where('bandwidthlimit_resetday', date('d'))
+        Node::whereIn('sort', [0, 1, 10, 11, 12, 13, 14, 15, 16, 17, 18])
+            ->whereBetween('bandwidthlimit_resetday', [(int) date('j'), date('j') === date('t') ? 31 : (int) date('j')])
             ->where('node_bandwidth', '>', 0)
             ->update(['node_bandwidth' => 0]);
         echo '重置节点流量成功;' . PHP_EOL;
@@ -90,27 +115,17 @@ class Job extends Command
         echo '清理订阅记录成功;' . PHP_EOL;
 
         Token::where('expire_time', '<', time())->delete();
-        NodeInfoLog::where('log_time', '<', time() - 86400 * 3)->delete();
-        NodeOnlineLog::where('log_time', '<', time() - 86400 * 3)->delete();
-        TrafficLog::where('log_time', '<', time() - 86400 * 3)->delete();
         DetectLog::where('datetime', '<', time() - 86400 * 3)->delete();
         Speedtest::where('datetime', '<', time() - 86400 * 3)->delete();
         EmailVerify::where('expire_in', '<', time() - 86400 * 3)->delete();
-        //system('rm ' . BASE_PATH . '/storage/*.png', $ret);
         echo '清理其他日志成功;' . PHP_EOL;
-
-        $db = new DatatablesHelper();
-
-        $tools = new Tools();
-        $tools->reset_auto_increment($db, 'user_traffic_log');
-        $tools->reset_auto_increment($db, 'ss_node_online_log');
-        $tools->reset_auto_increment($db, 'ss_node_info');
 
         if (Config::getconfig('Telegram.bool.DailyJob')) {
             Telegram::Send(Config::getconfig('Telegram.string.DailyJob'));
         }
 
-        //auto reset
+        // 用户流量自动重置
+        (new User())->getConnection()->table('sspanel_uuid_refresh')->where('expires', '<', time())->delete();
         $auto_reset_mode = MetronSetting::get('auto_reset_mode');
         echo '用户流量重置 模式：' . $auto_reset_mode . PHP_EOL;
         if ($auto_reset_mode === 'metron') {
@@ -118,12 +133,11 @@ class Job extends Command
         } else if ($auto_reset_mode === 'sspanel') {
             $boughts = Bought::all();
         }
-        $bought_users = array();
         foreach ($boughts as $bought) {
             $user = User::where('id', $bought->userid)->first();
-            if ($user == null || $user->class_expire < date('Y-m-d H:i:s', time())) {
-                echo "用户 [{$user->email}]已过期，删除Bought" . PHP_EOL;
+            if ($user == null) {
                 $bought->delete();
+                continue;
             }
             $shop = Shop::where('id', $bought->shopid)->first();
             if ($shop == null) {
@@ -131,72 +145,34 @@ class Job extends Command
                 continue;
             }
             if ($shop->reset() != 0 && $shop->reset_value() != 0 && $shop->reset_exp() != 0) {
-                $bought_users[] = $bought->userid;
+                // A fixed billing day replaces the rolling plan schedule for the entire month.
+                if ((int) $user->auto_reset_day > 0 || !$user->enable || strtotime($user->expire_in) <= time()
+                    || ($user->class > 0 && strtotime($user->class_expire) <= time())) {
+                    continue;
+                }
                 if ($auto_reset_mode === 'metron') {
-                    if ($user->class > 0 && (int)((time() - $bought->datetime) / 86400) % $shop->reset() == 0 && (int)((time() - $bought->datetime) / 86400) != 0) {
-                        echo('用户ID:' . $user->id . ' 根据套餐ID:' . $shop->id . ' 重置流量为' . $shop->reset_value() . 'GB' . PHP_EOL);
-                        $user->transfer_enable = Tools::toGB($shop->reset_value());
-                        $user->u = 0;
-                        $user->d = 0;
-                        $user->last_day_t = 0;
-                        $user->save();
-                        $user->sendMail(
-                            $_ENV['appName'] . '-您的流量被重置了',
-                            'news/warn.tpl',
-                            [
-                                'text' => '您好，根据您所订购的订单 ID:' . $bought->id . '，流量已经被重置为' . $shop->reset_value() . 'GB'
-                            ],
-                            [],
-                            $_ENV['email_queue']
-                        );
+                    if ($user->class > 0
+                        && (int)((time() - $bought->datetime) / 86400) % $shop->reset() == 0
+                        && (int)((time() - $bought->datetime) / 86400) != 0
+                    ) {
+                        echo '用户ID:' . $user->id . ' 根据套餐ID:' . $shop->id . ' 重置流量为' . $shop->reset_value() . 'GB' . PHP_EOL;
+                        \App\Services\PanelOps::rollPlan($user, Tools::toGB($shop->reset_value()));
+                        // 不再发送邮件通知
                     }
                 } else if ($auto_reset_mode === 'sspanel') {
-                    if ((time() - $shop->reset_exp() * 86400 < $bought->datetime) && (int)((time() - $bought->datetime) / 86400) % $shop->reset() == 0 && (int)((time() - $bought->datetime) / 86400) != 0) {
-                        echo('流量重置-' . $user->id . "\n");
-                        $user->transfer_enable = Tools::toGB($shop->reset_value());
-                        $user->u = 0;
-                        $user->d = 0;
-                        $user->last_day_t = 0;
-                        $user->save();
-                        $user->sendMail(
-                            $_ENV['appName'] . '-您的流量被重置了',
-                            'news/warn.tpl',
-                            [
-                                'text' => '您好，根据您所订购的订单 ID:' . $bought->id . '，流量已经被重置为' . $shop->reset_value() . 'GB'
-                            ],
-                            [],
-                            $_ENV['email_queue']
-                        );
+                    if ((time() - $shop->reset_exp() * 86400 < $bought->datetime)
+                        && (int)((time() - $bought->datetime) / 86400) % $shop->reset() == 0
+                        && (int)((time() - $bought->datetime) / 86400) != 0
+                    ) {
+                        echo '流量重置-' . $user->id . "\n";
+                        \App\Services\PanelOps::rollPlan($user, Tools::toGB($shop->reset_value()));
+                        // 不再发送邮件通知
                     }
                 }
-
             }
         }
 
-        $users = User::select(['id', 'u', 'd', 'last_day_t', 'auto_reset_day', 'transfer_enable', 'auto_reset_bandwidth'], 'email')->get();
-        foreach ($users as $user) {
-            $user->last_day_t = ($user->u + $user->d);
-            $user->save();
-            if (in_array($user->id, $bought_users)) {
-                continue;
-            }
-            if (date('d') == $user->auto_reset_day) {
-                $user->u = 0;
-                $user->d = 0;
-                $user->last_day_t = 0;
-                $user->transfer_enable = $user->auto_reset_bandwidth * 1024 * 1024 * 1024;
-                $user->save();
-                $user->sendMail(
-                    $_ENV['appName'] . '-您的流量被重置了',
-                    'news/warn.tpl',
-                    [
-                        'text' => '您好，根据管理员的设置，流量已经被重置为' . $user->auto_reset_bandwidth . 'GB'
-                    ],
-                    [],
-                    $_ENV['email_queue']
-                );
-            }
-        }
+        \App\Services\PanelOps::daily();
         echo '重置用户流量成功;' . PHP_EOL;
 
         $stream_opts = [
@@ -242,11 +218,11 @@ class Job extends Command
         $full_alive_ips = Ip::where('datetime', '>=', time() - 60)->orderBy('ip')->get();
 
         $alive_ipset = array();
+        $node_ip_cache = array_flip(array_column(Node::query()->toBase()->get(['node_ip']), 'node_ip'));
 
         foreach ($full_alive_ips as $full_alive_ip) {
             $full_alive_ip->ip = Tools::getRealIp($full_alive_ip->ip);
-            $is_node = Node::where('node_ip', $full_alive_ip->ip)->first();
-            if ($is_node) {
+            if (isset($node_ip_cache[$full_alive_ip->ip])) {
                 continue;
             }
 
@@ -268,7 +244,7 @@ class Job extends Command
                     $ips[$alive_ip->ip] = 1;
                     if ($user->node_connector < count($ips)) {
                         //暂时封禁
-                        $isDisconnect = Disconnect::where('id', '=', $alive_ip->ip)->where(
+                        $isDisconnect = Disconnect::where('ip', '=', $alive_ip->ip)->where(
                             'userid',
                             '=',
                             $user->id
@@ -334,7 +310,7 @@ class Job extends Command
         //节点掉线检测
         if ($_ENV['enable_detect_offline'] == true) {
             echo '节点掉线检测开始' . PHP_EOL;
-            $nodes = Node::all();
+            $nodes = Node::where('parent_node_id', 0)->get();
             foreach ($nodes as $node) {
                 if ($node->isNodeOnline() === false && $node->online == true) {
                     if ($_ENV['useScFtqq'] == true && $_ENV['enable_detect_offline_useScFtqq'] == true) {
@@ -817,6 +793,9 @@ class Job extends Command
      */
     public function SendMail()
     {
+        if (($_ENV['email_queue'] ?? false) !== true) {
+            return;
+        }
         if (file_exists(BASE_PATH . '/storage/email_queue')) {
             echo "程序正在运行中" . PHP_EOL;
             return false;
