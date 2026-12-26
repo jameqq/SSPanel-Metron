@@ -95,3 +95,11 @@
 #ub-period{margin:7px 0 3px;color:var(--blue)}
 #ub-readout{overflow-wrap:anywhere}#ub-refresh:disabled{opacity:.6}
 @media(max-width:575px){.ub-controls button{min-height:36px}#ub-readout{width:100%}.ub-home .ub-links{padding-bottom:max(7px,env(safe-area-inset-bottom))}}
+
+#ub-window{padding:8px 12px;background:#eff5ff;color:#2257ab;border:1px solid #d9e6fa;border-radius:10px;font:inherit}
+#ub-nodes .ub-top{flex-wrap:wrap;gap:8px}
+@media(prefers-color-scheme:dark){
+ .ub-home .ub-trend,.ub-home .ub-kpis>div,.ub-home .ub-subs,#ub-window{background:#182336;color:#eaf0fc;border-color:#32435c}
+ .ub-home .ub-trend small,.ub-home .ub-kpis small,.ub-home #ub-note,.ub-home #ub-readout{color:#b5c8e4}
+ .ub-home .ub-trend strong,.ub-home .ub-kpis b,.ub-home #ub-total,.ub-home #ub-rank b{color:#eff5ff}
+}

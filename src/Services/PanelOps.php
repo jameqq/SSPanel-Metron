@@ -108,10 +108,10 @@ class PanelOps
         $db->statement('INSERT INTO ops_node(node_id,last_report) VALUES(?,?) ON DUPLICATE KEY UPDATE last_report=GREATEST(last_report,VALUES(last_report))',[$node,$now]);
     }
 
-    public static function trafficChart($user)
+    public static function trafficChart($user,$hours=72)
     {
         $db=$user->getConnection();
-        $cut=time()-259200;
+        $cut=time()-(in_array($hours,[24,72,168,720],true)?$hours:72)*3600;
         $hour=$cut-$cut%3600+3600;
         $ready=$db->table('ops_kv')->where('name','backfill')->exists();
         if (!$ready) $hour=time()+121;
@@ -257,7 +257,7 @@ class PanelOps
         }
         $last=$db->table('ops_reset')->where('user_id',$user->id)->orderBy('period','desc')->first();
         $sync=$db->select('SELECT COUNT(*) total, SUM(confirmed>0) done, MAX(changed) changed, SUM(o.revision<>\'\' AND o.polled>UNIX_TIMESTAMP()-300) capable FROM ops_target t LEFT JOIN ops_node o ON t.node_id=o.node_id WHERE t.user_id=? AND changed>?',[$user->id,time()-86400])[0];
-        return ['raw'=>$raw,'up'=>$up,'billUp'=>$billUp,'period'=>$period,'asOf'=>time(),'used'=>(int)($user->u+$user->d),'quota'=>(int)$user->transfer_enable,'today'=>(int)($user->u+$user->d-$user->last_day_t),'series'=>$series,'first'=>$first,'late'=>$late_bytes,'month'=>array_sum(array_slice($series,-(int)date('j'))),
+        return ['expires'=>(int)strtotime($user->class && $user->class_expire<$user->expire_in?$user->class_expire:$user->expire_in),'raw'=>$raw,'up'=>$up,'billUp'=>$billUp,'period'=>$period,'asOf'=>time(),'used'=>(int)($user->u+$user->d),'quota'=>(int)$user->transfer_enable,'today'=>(int)($user->u+$user->d-$user->last_day_t),'series'=>$series,'first'=>$first,'late'=>$late_bytes,'month'=>array_sum(array_slice($series,-(int)date('j'))),
             'since'=>$since,'last'=>$last,'sync'=>$sync];
     }
 }

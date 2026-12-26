@@ -38,7 +38,7 @@
             color: #212121;
         }
     </style>
-    <link rel="stylesheet" href="/assets/node457/admin.css?v=1220a">
+    <link rel="stylesheet" href="/assets/node457/admin.css?v=1226a">
     <script defer src="/assets/node457/admin.js?v=1220a"></script>
 </head>
 

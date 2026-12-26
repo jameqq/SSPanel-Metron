@@ -9,6 +9,6 @@
         <dialog id="bm-dialog"><form id="bm-form"><h2 id="bm-title"></h2><div id="bm-fields"></div><p id="bm-error" role="alert"></p><div class="bm-tools"><button type="button" id="bm-close">取消</button><button type="submit" class="primary" id="bm-submit">确认</button></div></form></dialog>
     </div>
 </main>
-<link rel="stylesheet" href="/assets/node457/manager.css?v=bm01">
-<script defer src="/assets/node457/manager.js?v=bm05"></script>
+<link rel="stylesheet" href="/assets/node457/manager.css?v=ops120">
+<script defer src="/assets/node457/manager.js?v=ops120"></script>
 {include file='admin/footer.tpl'}

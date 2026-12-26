@@ -10,6 +10,22 @@ case "$(uname -m)" in
  aarch64|arm64) arch=arm64 ;;
  *) echo '当前仅支持 Linux amd64 和 arm64';exit 2;;
 esac
+mode=${2:-monitor}
+case "$mode" in
+    monitor|managed|update) ;;
+    full)
+        for path in /etc/XrayR /usr/local/XrayR /usr/bin/XrayR /usr/bin/xrayr /etc/metron-agent/policy.json /etc/systemd/system/XrayR.service; do
+            if [[ -e "$path" || -L "$path" ]]; then echo "发现 $path，请选择仅安装 Agent，保留原配置";exit 3;fi
+        done
+        units=$(systemctl list-unit-files --type=service --no-legend --no-pager)
+        if grep -qi '^xrayr.*\.service' <<< "$units"; then echo '已安装 XrayR';exit 3;fi
+        if command -v docker >/dev/null; then
+            containers=$(docker ps -a --format '{{.Image}} {{.Names}}')
+            if grep -Eqi 'xrayr|xray2023' <<< "$containers";then echo '发现 Docker 后端，请选择仅安装 Agent';exit 3;fi
+        fi
+        ;;
+    *) exit 2;;
+esac
 dir=/var/lib/metron-agent
 bin=/usr/local/bin/metron-agent
 service=/etc/systemd/system/metron-agent.service
@@ -31,7 +47,7 @@ PY
     [[ "$pin" =~ ^[a-f0-9]{64}$ ]] || exit 4
 elif [[ -e "$dir/identity" || -e "$service" || -e "$bin" ]];then echo '已存在安装或绑定记录，停止以防覆盖';exit 3;fi
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/agent" "$tmp/signature" "$tmp/public.pem";rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/upstream" "$tmp/install-backend" "$tmp/agent" "$tmp/signature" "$tmp/public.pem";rmdir "$tmp"' EXIT
 if [[ ${2:-} != update ]];then
 read -rsp '一次性绑定码（输入不回显） ' code </dev/tty
 echo
@@ -60,11 +76,22 @@ if [[ ${2:-} == update ]];then
     echo '新 Agent 启动失败，已恢复原程序'
     exit 6
 fi
+if [[ "$mode" == full ]];then
+    ref=4531defb928dbb588080f341ccdb2987b1e5e453
+    curl --max-time 60 --retry 2 -fsS "https://raw.githubusercontent.com/jameqq/XrayR-release1/$ref/install.sh" -o "$tmp/upstream"
+    echo "d677a45e8ed7db86782161d47d2c775df235190f90a16506c2728386346fca5f  $tmp/upstream" | sha256sum -c -
+    # Pin service, config and CLI to the reviewed installer. Never enable an unconfigured service.
+    sed -e "s|/master\"$|/$ref\"|" -e 's/systemctl enable XrayR || {/: || {/' \
+        -e 's/已设置开机自启/等待手动配置/' "$tmp/upstream" > "$tmp/install-backend"
+    bash -n "$tmp/install-backend"
+fi
 install -d -m 0700 "$dir" /etc/metron-agent
 if [[ ! -e /etc/metron-agent/policy.json ]];then
-cat >/etc/metron-agent/policy.json <<'POLICY'
+writable=false
+if [[ "$mode" == full || "$mode" == managed ]];then writable=true;fi
+cat >/etc/metron-agent/policy.json <<POLICY
 {
-  "Writable": false,
+  "Writable": $writable,
   "Sources": ["https://github.com/jameqq/XrayRP/releases/download/", "docker.io/jamqi20/xray2023:"],
   "Proxies": {},
   "Probe": ""
@@ -97,4 +124,12 @@ printf '%s' "$code" | "$bin" bind "$panel" || { echo '注册未确认，启动�
 unset code
 systemctl enable --now metron-agent
 systemctl is-active --quiet metron-agent
-echo 'Agent 已启动，请在运维中心确认心跳。默认仅监控。'
+echo 'Agent 已启动，请在运维中心确认心跳。已有本机策略保持不变。'
+if [[ "$mode" == full ]];then
+    if ! DEBIAN_FRONTEND=noninteractive bash "$tmp/install-backend";then
+        echo 'Agent 已安装，XrayR 安装未完成。请检查上面的错误，保留现有绑定。';exit 7
+    fi
+    chmod 0755 /usr/bin/XrayR
+    echo "编辑 /etc/XrayR/config.yml，ApiHost 使用 $panel，填写真实 NodeID 和 ApiKey。"
+    echo '配置完成后执行 systemctl enable --now XrayR，随后到运维中心查看实例。'
+fi

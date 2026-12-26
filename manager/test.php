@@ -6,7 +6,7 @@ require __DIR__.'/../src/Services/BackendManager.php';
 App\Services\Boot::bootDb();
 $db=(new App\Models\Node)->getConnection();
 $db->setReconnector(function(){throw new RuntimeException('reconnect disabled');});
-foreach(explode(';',file_get_contents(__DIR__.'/schema.sql')) as $sql){
+foreach(explode(';',file_get_contents(__DIR__.'/schema.sql').file_get_contents(__DIR__.'/ops8.sql')) as $sql){
     if(trim($sql)!=='')$db->statement(str_replace('CREATE TABLE IF NOT EXISTS','CREATE TEMPORARY TABLE',$sql));
 }
 $db->statement('CREATE TEMPORARY TABLE ss_node (id int primary key,parent_node_id int,node_heartbeat int)');
@@ -32,6 +32,8 @@ function callTest($p,$repeat=false){
 $reg=['code'=>$code,'pub'=>bin2hex(sodium_crypto_sign_publickey($key))];
 deny(function()use($reg){callTest(['code'=>'bad']+$reg);},'wrong enrollment');
 ok(callTest($reg)['id']==$id,'bind and signed reply');
+$m->command(1,['op'=>'rename','id'=>$id,'name'=>'香港 A','region'=>'HK']);
+ok($m->dashboard()['hosts'][0]->name==='香港 A','rename without new identity');
 deny(function()use($reg){callTest($reg,true);},'replay');
 $beat=['info'=>['arch'=>'amd64'],'writable'=>true,'instances'=>[
  ['ref'=>'shell:XrayR.service','nodes'=>[41,42],'kind'=>'shell','version'=>'1.0.0','safe'=>true,'running'=>true],
@@ -86,5 +88,18 @@ $m->tick();
 ok($m->dashboard()['jobs'][0]->batch_state==='paused','offline pause');
 callTest(['report'=>['job'=>$next['id'],'state'=>'rollback_failed','detail'=>'rollback']]);
 ok($m->dashboard()['jobs'][0]->state==='rollback_failed','late report');
+$v=$beat;
+$v['info']['agent']='1.2.0';
+$v['panel_fp']=str_repeat('0',64);
+callTest($v);
+ok(json_decode($m->dashboard()['hosts'][0]->info)->link==='signature','server key mismatch');
+deny(function()use($m,$ids){$m->command(1,['op'=>'backup','ids'=>$ids,'request'=>bin2hex(random_bytes(16))]);},'block jobs with bad signature');
+$v['panel_fp']=hash('sha256',hex2bin($pin));
+$v['confirmed']=$seq;
+callTest($v);
+ok(json_decode($m->dashboard()['hosts'][0]->info)->link==='ok','signed round trip');
 $m->command(1,['op'=>'revoke','id'=>$id]);
 deny(function()use($beat){callTest($beat);},'revocation');
+$other=$m->command(1,['op'=>'bind','name'=>'demo2','region'=>'test']);
+ok(explode('.',$other['code'])[1]!==$code,'independent enrollment codes');
+deny(function()use($m,$id){$m->command(1,['op'=>'rename','id'=>$id,'name'=>'bad']);},'revoked identity cannot be renamed');

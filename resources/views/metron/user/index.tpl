@@ -30,7 +30,7 @@
                             </div>
                         </div>
                     </div>
-<link rel="stylesheet" href="/assets/node457/usage.css?v=1220a">
+<link rel="stylesheet" href="/assets/node457/usage.css?v=ops120">
                     {if $user->class != -1}
                         <div class="d-flex flex-column-fluid">
                             <div class="container ub-home {if $theme_style === 'dark'}usage-dark{/if}">
@@ -46,7 +46,7 @@
   <div class="ub-top"><span>{if $user->class >= 1 && $user->class_expire != "1989-06-04 00:05:00"}套餐到期　{substr($user->class_expire,0,10)} · 剩余 {$class_left_days} 天{else}当前等级　{$user->class}{/if}</span></div>
  </div>
  <div class="ub-trend">
-  <div class="ub-top"><strong>流量统计</strong><div class="ub-switch" role="group" aria-label="流量统计范围"><button type="button" aria-pressed="true" data-span="7">7 天</button><button type="button" aria-pressed="false" data-span="30">30 天</button><button type="button" aria-pressed="false" data-span="0">节点 72 小时</button></div></div>
+  <div class="ub-top"><strong>流量统计</strong><div class="ub-switch" role="group" aria-label="流量统计范围"><button type="button" aria-pressed="true" data-span="7">7 天</button><button type="button" aria-pressed="false" data-span="30">30 天</button><button type="button" aria-pressed="false" data-span="0">节点用量</button></div></div>
   <div class="ub-top ub-controls">
    <button type="button" id="ub-mode" aria-pressed="false">计费流量 ⇄</button>
    <small id="ub-asof" role="status"></small>
@@ -61,7 +61,7 @@
   </div>
   <div id="ub-nodes" hidden>
    <div id="ub-node-total" role="status"></div>
-   <small>近 72 小时 · 仅显示计费流量达到 10 MB 的节点，占比按所列节点计算</small>
+   <div class="ub-top"><select id="ub-window" aria-label="节点统计时段"><option value="24">近 24 小时</option><option value="72" selected>近 72 小时</option><option value="168">近 7 天</option><option value="720">近 30 天</option></select><small>按倍率统计 · 含补报，历史数据以实际留存为准</small></div>
    <div id="ub-rank" tabindex="0" aria-label="节点计费流量" aria-live="polite"></div>
   </div>
  </div>
@@ -76,7 +76,7 @@
  </nav>
  <p hidden role="status" id="ub-sync"></p>
 </section>
-<script defer src="/assets/node457/usage.js?v=1220a"></script>
+<script defer src="/assets/node457/usage.js?v=ops120"></script>
 <div class="ub-tools">
  <section id="home-subscription" class="ub-card">
   <h3>订阅管理</h3>

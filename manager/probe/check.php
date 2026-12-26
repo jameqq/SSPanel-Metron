@@ -18,8 +18,8 @@ function xhttpConfig($p)
         $stream['tlsSettings']=$tls;
     }
     $user=['id'=>$p['uuid'],'flow'=>$p['flow'],'encryption'=>$p['encryption']??'none'];
-    $server=['address'=>$p['server'],'port'=>(int)$p['port'],'users'=>[$user]];
-    return ['log'=>['loglevel'=>'none'],'outbounds'=>[['protocol'=>'vless','settings'=>['vnext'=>[$server]],'streamSettings'=>$stream]]];
+    $server=['address'=>$p['server'],'port'=>(int)$p['port']]+$user;
+    return ['log'=>['loglevel'=>'none'],'outbounds'=>[['protocol'=>'vless','settings'=>$server,'streamSettings'=>$stream]]];
 }
 
 function checkMeta($proxies)
@@ -35,28 +35,36 @@ function checkMeta($proxies)
         if(!$proc)return false;
         for($i=0;$i<60 && !file_exists($dir.'/s');$i++)usleep(15000);
         if(!file_exists($dir.'/s'))return false;
-        $pool=curl_multi_init();
-        $list=[];
-        foreach($proxies as $proxy){
-            $c=curl_init('http://localhost/proxies/'.$proxy['name'].'/delay?timeout=5400&url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204&expected=204');
-            curl_setopt_array($c,[CURLOPT_UNIX_SOCKET_PATH=>$dir.'/s',CURLOPT_PROXY=>'',CURLOPT_TIMEOUT_MS=>5800,CURLOPT_RETURNTRANSFER=>true]);
-            if(curl_multi_add_handle($pool,$c)!==CURLM_OK)return false;
-            $list[]=$c;
+        foreach(['cp.cloudflare.com','www.gstatic.com'] as $host){
+            if(checkTarget($proxies,$dir,$host))return true;
         }
-        do{
-            if(curl_multi_exec($pool,$active)!==CURLM_OK)return false;
-            if($active && curl_multi_select($pool,0.1)===-1)usleep(10000);
-        }while($active);
-        foreach($list as $c){
-            $response=json_decode(curl_multi_getcontent($c),true);
-            if(curl_errno($c)||curl_getinfo($c,CURLINFO_RESPONSE_CODE)!==200||empty($response['delay']))return false;
-        }
-        return true;
+        return false;
     }finally{
         if($proc){proc_terminate($proc);proc_close($proc);}
         foreach(glob($dir.'/*') as $path)unlink($path);
         rmdir($dir);
     }
+}
+
+function checkTarget($proxies,$dir,$host)
+{
+    $pool=curl_multi_init();
+    $list=[];
+    foreach($proxies as $proxy){
+        $c=curl_init('http://localhost/proxies/'.$proxy['name'].'/delay?timeout=2650&url=https%3A%2F%2F'.$host.'%2Fgenerate_204&expected=204');
+        curl_setopt_array($c,[CURLOPT_UNIX_SOCKET_PATH=>$dir.'/s',CURLOPT_PROXY=>'',CURLOPT_TIMEOUT_MS=>2850,CURLOPT_RETURNTRANSFER=>true]);
+        if(curl_multi_add_handle($pool,$c)!==CURLM_OK)return false;
+        $list[]=$c;
+    }
+    do{
+        if(curl_multi_exec($pool,$active)!==CURLM_OK)return false;
+        if($active && curl_multi_select($pool,0.1)===-1)usleep(10000);
+    }while($active);
+    foreach($list as $c){
+        $response=json_decode(curl_multi_getcontent($c),true);
+        if(curl_errno($c)||curl_getinfo($c,CURLINFO_RESPONSE_CODE)!==200||empty($response['delay']))return false;
+    }
+    return true;
 }
 
 function checkNodes($ids)

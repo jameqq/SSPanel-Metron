@@ -19,7 +19,7 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner ad-grid">
+                        <div class="card-inner">
                             <h2 class="ad-title">账户信息</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="email">邮箱</label>
@@ -93,7 +93,7 @@
 
 				<div class="card">
 					<div class="card-main">
-						<div class="card-inner ad-grid">
+						<div class="card-inner">
 						    <h2 class="ad-title">代理与返利</h2>
 
                             <div class="form-group form-group-label">
@@ -132,7 +132,7 @@
 
 				<div class="card">
 					<div class="card-main">
-						<div class="card-inner ad-grid">
+						<div class="card-inner">
 						    <h2 class="ad-title">封禁与违规记录</h2>
 
                             <div class="form-group form-group-label">
@@ -171,7 +171,7 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner ad-grid">
+                        <div class="card-inner">
                             <h2 class="ad-title">连接设置</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="port">连接端口</label>
@@ -221,7 +221,7 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner ad-grid">
+                        <div class="card-inner">
                             <h2 class="ad-title">流量额度</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="transfer_enable">总流量（GB）</label>
@@ -240,7 +240,7 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner ad-grid">
+                        <div class="card-inner">
                             <h2 class="ad-title">流量重置</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="auto_reset_day">自动重置流量日</label>
@@ -260,7 +260,7 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner ad-grid">
+                        <div class="card-inner">
                             <h2 class="ad-title">邀请信息</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="invite_num">可用邀请数量</label>
@@ -280,7 +280,7 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner ad-grid">
+                        <div class="card-inner">
                             <h2 class="ad-title">等级与到期时间</h2>
                             <div class="form-group form-group-label">
                                 <label class="floating-label" for="group">用户群组</label>
@@ -317,7 +317,7 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner ad-grid">
+                        <div class="card-inner">
                             <h2 class="ad-title">速度与设备限制</h2>
 
                             <div class="form-group form-group-label">
@@ -339,7 +339,7 @@
 
                 <div class="card">
                     <div class="card-main">
-                        <div class="card-inner ad-grid">
+                        <div class="card-inner">
                             <h2 class="ad-title">访问限制</h2>
 
                             <div class="form-group form-group-label">

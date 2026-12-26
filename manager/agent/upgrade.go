@@ -436,6 +436,9 @@ func (a *agent) verify(j *journal) bool {
 					}
 				}
 			}
+			if j.Task.Action == "upgrade" && !j.Changed && i.Kind == "shell" && strings.TrimLeft(i.Version, "vV.") != strings.TrimLeft(j.Task.Release.Version, "vV.") {
+				continue
+			}
 			if r.Auto || a.probe(i.Nodes) {
 				return true
 			}

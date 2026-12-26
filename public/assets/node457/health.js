@@ -67,7 +67,7 @@ async function refresh(){
  try{
   const result=await fetch('/admin/backend/data?nodes=1');
   for(const s of await result.json())for(const id of JSON.parse(s.nodes))
-   servers[id]=servers[id]?'归属冲突':s.name+' · '+s.kind+' · '+s.version+' · '+(Date.now()/1000-s.seen>90?'失联':+s.running?'运行':'已停');
+   servers[id]=servers[id]?'归属冲突':s.name+' · '+s.kind+' · '+s.version+(s.cpu==null?'':' · CPU '+s.cpu+'% / 内存 '+s.mem+'%')+' · '+(Date.now()/1000-s.seen>90?'失联':+s.running?'运行':'已停');
  }catch(e){/* Keep the node list available during manager maintenance. */}
  const prev=byId;rows=data.nodes;byId=Object.fromEntries(rows.map(n=>[n.id,n]));
  const alerts=[],main=rows.filter(n=>!n.parent);

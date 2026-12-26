@@ -50,7 +50,12 @@ function notifyOps($text){
 foreach($m->rows("SELECT * FROM bm_host WHERE revoked=0 AND seen>0") as $h){
     $data=json_decode($h->info,true);
     $alert=$h->seen<time()-120?'离线':(($data['disk']??0)>85?'磁盘占用过高':'');
-    if($alert==='' && $m->rows('SELECT id FROM bm_instance WHERE host=? AND seen=? AND running=0',[$h->id,$h->seen]))$alert='实例停止';
+    if($alert==='' && ($data['link']??'')==='signature')$alert='签名密钥不匹配';
+    if($alert==='' && ($data['link']??'')==='unconfirmed'){
+        $last=$m->rows("SELECT JSON_UNQUOTE(JSON_EXTRACT(sample,'$.link')) handshake FROM bm_metric WHERE host=? AND minute_at>=? ORDER BY minute_at DESC LIMIT 3",[$h->id,time()-240]);
+        if(count($last)===3 && array_unique(array_column($last,'handshake'))===['unconfirmed'])$alert='连续三分钟双向通信未确认';
+    }
+    if($alert==='' && $m->rows('SELECT id FROM bm_instance WHERE host=? AND seen=? AND running=0 AND safe=1',[$h->id,$h->seen]))$alert='实例停止';
     if($alert==='' && (($data['cpu']??0)>90||($data['mem']??0)>90)){
         $history=$m->rows('SELECT sample FROM bm_metric WHERE host=? AND minute_at>=? ORDER BY minute_at DESC LIMIT 5',[$h->id,time()-360]);
         if(count($history)===5 && count(array_filter($history,function($row){
@@ -63,3 +68,27 @@ foreach($m->rows("SELECT id,state FROM bm_job WHERE state IN ('failed','rolled_b
     if(notifyOps('任务 #'.$j->id.' '.['failed'=>'执行失败','rolled_back'=>'已自动回滚','rollback_failed'=>'回滚未通过验证，请人工检查','unknown'=>'失去联系，批次已暂停'][$j->state]))
         $m->run('UPDATE bm_job SET notified=1 WHERE id=?',[$j->id]);
 }
+
+$result='/var/lib/sspanel-ops8/result';
+$sync=json_decode((string)@file_get_contents($dir.'/release-sync.json'),true);
+$checks=[
+    '网站备份'=>trim((string)@file_get_contents($result))==='ok' && filemtime($result)>time()-93600,
+    '流量归档'=>@filemtime($dir.'/daily.ok')>time()-7200,
+    '主动探针'=>is_file($dir.'/probe-user') && file_exists($dir.'/probe.sock'),
+    '版本同步'=>($sync['checked']??0)>time()-2700 && ($sync['docker']['checked']??0)>time()-2700 && !empty($sync['ok']) && !empty($sync['docker']['ok']),
+];
+$state=json_decode((string)@file_get_contents($dir.'/alerts.json'),true)?:[];
+foreach($checks as $label=>$healthy){
+    $was=$state[$label]??0;
+    $next=$healthy?0:min(3,$was+1);
+    if(($was===3)!==($next===3) && !notifyOps($label.($healthy?'已恢复':'异常，请核查')))continue;
+    $state[$label]=$next;
+}
+foreach(['XrayR'=>$sync,'Docker'=>$sync['docker']??[]] as $label=>$channel){
+    $tag=$channel['latest']??'';
+    if(empty($channel['ok'])||!preg_match('/^[a-zA-Z0-9_.+-]{1,64}$/D',$tag))continue;
+    if(isset($state[$label]) && $state[$label]!==$tag && !notifyOps($label.' 版本库已更新至 '.$tag.'，请在运维中心核对。'))continue;
+    $state[$label]=$tag;
+}
+file_put_contents($dir.'/alerts.new',json_encode($state));
+rename($dir.'/alerts.new',$dir.'/alerts.json');

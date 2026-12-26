@@ -46,17 +46,35 @@ final class BackendManager
     {
         return hash_hmac('sha256','admin:'.$user->id.':'.$user->pass.':'.intdiv(time(),1800),$this->key);
     }
-    public function dashboard()
+    public function panelKey()
+    {
+        return bin2hex(sodium_crypto_sign_publickey_from_secretkey($this->key));
+    }
+
+    private const AGENT_VERSION='1.2.0';
+    private function agentPackage($arch)
+    {
+        $this->check(in_array($arch,['amd64','arm64'],true));
+        $path=__DIR__.'/../../public/manager/linux-'.$arch;
+        $this->check(is_file($path) && is_file($path.'.sig'),'请先恢复签名安装包');
+        return ['kind'=>'agent','arch'=>$arch,'version'=>self::AGENT_VERSION,'digest'=>hash_file('sha256',$path)];
+    }
+
+    public function dashboard($tab=7,$page=0)
     {
         return [
             'time'=>time(),
             'hosts'=>$this->rows('SELECT id,name,region,expires,seen,revoked,info,writable FROM bm_host ORDER BY id DESC'),
             'instances'=>$this->rows('SELECT i.* FROM bm_instance i JOIN bm_host h ON h.id=i.host AND h.seen=i.seen WHERE h.revoked=0'),
-            'releases'=>$this->rows('SELECT * FROM bm_release ORDER BY id DESC'),
+            'releases'=>in_array($tab,[0,1,2,3,4,7,8],true)?$this->rows('SELECT '.($tab===3?'*':'id,kind,arch,version,channel,digest').' FROM bm_release ORDER BY id DESC'):[],
+            'changes'=>$tab===7?$this->rows('SELECT * FROM ops8_changes ORDER BY id DESC LIMIT 40'):[],
+            'running'=>(int)$this->one("SELECT COUNT(*) n FROM bm_job WHERE state='running'")->n,
+            'probe'=>is_file(__DIR__.'/../../storage/manager/probe-user') && $this->probeUser>0 && file_exists(__DIR__.'/../../storage/manager/probe.sock'),
+            'key'=>$this->panelKey(),'agent'=>self::AGENT_VERSION,
             'releaseSync'=>is_readable($path=__DIR__.'/../../storage/manager/release-sync.json') ? json_decode(file_get_contents($path)) : null,
-            'jobs'=>$this->rows('SELECT j.*,b.state batch_state,b.action,b.target,b.ready,h.name,i.ref FROM bm_job j JOIN bm_batch b ON b.id=j.batch JOIN bm_instance i ON i.id=j.instance JOIN bm_host h ON h.id=i.host ORDER BY j.id DESC LIMIT 500'),
-            'audit'=>$this->rows('SELECT * FROM bm_audit ORDER BY id DESC LIMIT 150'),
-            'schedules'=>$this->rows('SELECT * FROM bm_schedule ORDER BY id DESC LIMIT 100')
+            'jobs'=>in_array($tab,[0,5,7],true)?$this->rows('SELECT j.*,b.state batch_state,b.action,b.target,b.ready,h.name,i.ref,i.version,h.info FROM bm_job j JOIN bm_batch b ON b.id=j.batch JOIN bm_instance i ON i.id=j.instance JOIN bm_host h ON h.id=i.host '.($tab===5?'WHERE j.snapshot_id>0 ':'').'ORDER BY j.id DESC LIMIT '.($tab===0?'5':'51 OFFSET '.(max(0,(int)$page)*50))):[],
+            'audit'=>$tab===7?$this->rows('SELECT * FROM bm_audit ORDER BY id DESC LIMIT 60'):[],
+            'schedules'=>$tab===8?$this->rows('SELECT * FROM bm_schedule ORDER BY id DESC LIMIT 100'):[]
         ];
     }
     public function command($actor,$p)
@@ -66,10 +84,15 @@ final class BackendManager
             $id=(int)($p['id']??0);
             $out=[];
             switch($op){
-                case 'bind':
+                case 'bind':case 'rename':
                     $name=trim($p['name']??'');
                     $region=trim($p['region']??'');
                     $this->check($name!=='' && strlen($name)<=80 && strlen($region)<=48);
+                    if($op==='rename'){
+                        $this->check($this->one('SELECT id FROM bm_host WHERE id=? AND revoked=0 FOR UPDATE',[$id]),'服务器已撤销或不存在');
+                        $this->run('UPDATE bm_host SET name=?,region=? WHERE id=?',[$name,$region,$id]);
+                        break;
+                    }
                     $code=bin2hex(random_bytes(24));
                     $id=$this->add('host',compact('name','region')+['token'=>hash('sha256',$code),'expires'=>time()+900]);
                     $out['code']=$id.'.'.$code.'.'.bin2hex(sodium_crypto_sign_publickey_from_secretkey($this->key));
@@ -77,6 +100,15 @@ final class BackendManager
                 case 'revoke':
                     $this->check($this->run('UPDATE bm_host SET revoked=1,token=NULL WHERE id=? AND revoked=0',[$id]));
                     $this->run("UPDATE bm_batch b JOIN bm_job j ON j.batch=b.id JOIN bm_instance i ON i.id=j.instance SET b.state='paused' WHERE i.host=? AND b.state='active'",[$id]);
+                    break;
+                case 'restore_node':
+                    OpsReview::restore($this->db,$actor,$id);
+                    break;
+                case 'resolve':
+                    $j=$this->one("SELECT j.*,h.info,h.seen FROM bm_job j JOIN bm_instance i ON i.id=j.instance JOIN bm_host h ON h.id=i.host WHERE j.id=? AND h.revoked=0 FOR UPDATE",[$id]);
+                    $info=json_decode($j->info??'{}');
+                    $this->check($j && $j->state==='unknown' && $j->detail==='' && !$j->snapshot_id && $j->seen>max(time()-90,$j->issued) && ($info->link??'')==='ok' && ($info->completed??PHP_INT_MAX)<$id && ($info->idle_at??0)>$j->issued,'尚无已恢复通信且未接单的证据，禁止解除');
+                    $this->run("UPDATE bm_job SET state='failed',detail='not_accepted',updated=? WHERE id=?",[time(),$id]);
                     break;
                 case 'release':
                     $row=[];
@@ -90,7 +122,7 @@ final class BackendManager
                     $this->check($shell || $docker,'需要固定标签的完整镜像地址或 GitHub Release ZIP 地址');
                     $id=$this->add('release',$row+['created'=>time()]);
                     break;
-                case 'restart':case 'upgrade':case 'backup':case 'rollback':
+                case 'agent_update':case 'restart':case 'upgrade':case 'backup':case 'rollback':
                     $id=$this->queue($actor,$op,$p);
                     break;
                 case 'schedule':
@@ -124,9 +156,18 @@ final class BackendManager
         $release=$this->one('SELECT * FROM bm_release WHERE id=?',[$target]);
         $now=time();
         $batch=$this->add('batch',compact('owner','action','target','request_id')+['created'=>$now,'ready'=>$now,'state'=>'active']);
+        $hosts=[];
         foreach($ids as $instance){
             $i=$this->one('SELECT i.*,h.writable,h.info FROM bm_instance i JOIN bm_host h ON h.id=i.host AND h.revoked=0 AND i.seen=h.seen WHERE i.id=? AND h.seen>? FOR UPDATE',[$instance,$now-90]);
             $this->check($i && $i->writable && $i->safe,'实例离线、已变更或仅监控');
+            $info=json_decode($i->info);
+            $this->check(in_array($info->link??'legacy',['ok','legacy'],true),'请先检查 Agent 签名和双向通信');
+            if($action==='agent_update'){
+                if(isset($hosts[$i->host]))continue;
+                $hosts[$i->host]=true;
+                $pkg=$this->agentPackage($info->arch);
+                $this->check(($info->link??'')==='ok' && version_compare($info->agent,$pkg['version'],'<'),'该 Agent 已是当前版本或需要先在本机更新');
+            }
             $this->check(!$this->one("SELECT j.id FROM bm_job j JOIN bm_instance i ON i.id=j.instance WHERE i.host=? AND j.state IN ('running','pending','unknown') AND j.batch<>? FOR UPDATE",[$i->host,$batch]),'该 VPS 已有未完成的任务');
             $this->check($action!=='upgrade'||($release && $release->kind===$i->kind && $release->arch===json_decode($i->info)->arch),'版本与实例架构或部署方式不符');
             $restore_id=$action==='rollback'?(int)$p['id']:0;
@@ -186,6 +227,7 @@ final class BackendManager
                         $this->run("UPDATE bm_batch SET state=?,ready=? WHERE id=? AND state='active'",[$next,$now+300,$job->batch]);
                         $this->audit(0,$state,$job->id);
                     }
+                    if($note==='accepted')$this->audit(0,'accepted',$job->id);
                     if($note==='probe_start')$out['checked']=$now;
                     if($note==='verify' || $note==='preflight'){
                         $nodes=array_map('intval',json_decode($job->expected,true));
@@ -219,6 +261,17 @@ final class BackendManager
             $info=[];
             foreach(['cpu','mem','disk','rx','tx','uptime'] as $field)$info[$field]=max(0,(int)($a[$field]??0));
             foreach(['arch','agent','os'] as $field)$info[$field]=substr(preg_replace('/[^a-zA-Z0-9 ._+-]/','',$a[$field]??''),0,48);
+            $info['link']='legacy';
+            if(isset($p['panel_fp']) || version_compare($info['agent'],'1.2.0','>=')){
+                $fp=hash('sha256',hex2bin($this->panelKey()));
+                $info['link']=!hash_equals($fp,(string)($p['panel_fp']??''))?'signature':
+                    ((int)($p['confirmed']??0)===(int)$h->seq && $h->seq>0?'ok':'unconfirmed');
+                $info['completed']=max(0,(int)($p['completed']??0));
+                $info['issue']=substr(preg_replace('/[^a-z0-9_]/','',$p['issue']??''),0,32);
+                if($info['link']==='ok')$info['idle_at']=$now;
+            }
+            $blocked=!in_array($info['link'],['ok','legacy'],true);
+            $arch=$info['arch'];
             $info=json_encode($info);
             $write=(int)!empty($p['writable']);
             $this->run('UPDATE bm_host SET info=?,seen=?,writable=? WHERE id=?',[$info,$now,$write,$id]);
@@ -234,7 +287,7 @@ final class BackendManager
                 $this->run('INSERT INTO bm_instance(host,ref,kind,version,safe,running,nodes,seen) VALUES(?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE safe=VALUES(safe),version=VALUES(version),running=VALUES(running),nodes=VALUES(nodes),seen=VALUES(seen)',
                     [$id,$i['ref'],$i['kind'],$version,(int)!empty($i['safe']),(int)!empty($i['running']),json_encode($nodes),$now]);
             }
-            if(!$write)return $out;
+            if(!$write||$blocked)return $out;
             $job=$this->one("SELECT j.*,b.action,b.target FROM bm_job j JOIN bm_batch b ON b.id=j.batch JOIN bm_instance i ON i.id=j.instance
                 WHERE i.host=? AND b.state='active' AND b.ready<=? AND j.state='pending'
                 ORDER BY j.id LIMIT 1 FOR UPDATE",[$id,$now]);
@@ -249,7 +302,7 @@ final class BackendManager
             }
             $this->run("UPDATE bm_job SET state='running',issued=?,updated=? WHERE id=?",[$now,$now,$job->id]);
             $out['job']=['id'=>(int)$job->id,'action'=>$job->action,'ref'=>$i->ref,'nodes'=>json_decode($i->nodes),'restore'=>(int)$job->restore_id,
-                'release'=>$this->one('SELECT kind,arch,source,digest,version FROM bm_release WHERE id=?',[$job->target])];
+                'release'=>$job->action==='agent_update'?$this->agentPackage($arch):$this->one('SELECT kind,arch,source,digest,version FROM bm_release WHERE id=?',[$job->target])];
             return $out;
         });
         // Never wait for an external connection while holding host and job locks.
@@ -282,6 +335,6 @@ final class BackendManager
         }
         $this->run("UPDATE bm_job j JOIN bm_batch b ON b.id=j.batch SET j.state='unknown',b.state='paused' WHERE j.state='running' AND j.updated<?",[$now-240]);
         $this->run("UPDATE bm_batch b JOIN bm_job j ON b.id=j.batch JOIN bm_instance i ON j.instance=i.id JOIN bm_host h ON i.host=h.id SET b.state='paused' WHERE b.state='active' AND j.state='pending' AND (h.seen<? OR b.created<?)",[$now-120,$now-86400]);
-        $this->run('DELETE FROM bm_metric WHERE minute_at<? LIMIT 5000',[$now-604800]);
+        $this->run('DELETE FROM bm_metric WHERE minute_at<? LIMIT 5000',[$now-2678400]);
     }
 }

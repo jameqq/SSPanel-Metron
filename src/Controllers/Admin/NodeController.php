@@ -88,6 +88,8 @@ class NodeController extends AdminController
             $locked = $ids;
             if ($field === 'parent_node_id' && $value>0) $locked[] = (int)$value;
             $nodes = Node::whereIn('id',$locked)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $prior=[];
+            foreach($nodes as $n)$prior[$n->id]=clone $n;
             foreach ($ids as $id) {
                 $node = $nodes->get($id);
                 if (!$node || $node->sort === 999) return ['ret'=>0,'msg'=>'包含不存在或受保护的节点'];
@@ -101,6 +103,7 @@ class NodeController extends AdminController
                     'INSERT INTO ops_node(node_id,maintenance_until) VALUES(?,?) ON DUPLICATE KEY UPDATE maintenance_until=VALUES(maintenance_until)',[$id,$until]);
                 return ['ret'=>1,'count'=>count($ids)];
             }
+            foreach($ids as $id)\App\Services\OpsReview::recordNode($prior[$id]->getConnection(),$this->user->id,$prior[$id],[$field=>$value]);
             if ($field==='traffic_rate') {
                 foreach ($ids as $id) \App\Services\PanelOps::rate($nodes[$id]->getConnection(),$nodes[$id],$value);
             }
@@ -436,8 +439,9 @@ class NodeController extends AdminController
         $node->bandwidthlimit_resetday    = $request->getParam('bandwidthlimit_resetday');
 
         $db=$node->getConnection();
-        $db->transaction(static function () use ($db,$node) {
+        $db->transaction(function () use ($db,$node) {
             $prev=Node::where('id',$node->id)->lockForUpdate()->first();
+            \App\Services\OpsReview::recordNode($db,$this->user->id,$prev,$node->getDirty());
             \App\Services\PanelOps::rate($db,$prev,$node->traffic_rate);
             if (!$node->save()) throw new \RuntimeException('Node update failed');
         });

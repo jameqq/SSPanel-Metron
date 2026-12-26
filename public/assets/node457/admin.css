@@ -93,6 +93,7 @@
 .admin-shell #table_1 th.email{min-width:214px}
 .admin-shell #table_1 th:not(.sorting_disabled){padding-right:32px}
 .admin-shell #table_1 td{white-space:normal;min-width:76px;max-width:360px;word-break:keep-all;overflow-wrap:break-word}
+.admin-shell #table_1 td:has(> #changetouser){white-space:nowrap;max-width:none}
 .admin-shell #table_1 td .btn{min-height:34px;padding:6px 10px;margin:2px;font-size:13px;white-space:nowrap}
 .admin-shell #table_1 tbody tr:hover{background-color:#f8fbff}
 .admin-shell #admin-review .table-responsive{box-shadow:none;border:1px solid var(--ad-line);border-radius:10px;margin:10px 0;overflow:auto}

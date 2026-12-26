@@ -1337,12 +1337,17 @@ class MetronController extends BaseController
         $data = [];
         switch ($name) {
             case 'index_node_traffic':
-                $logs = \App\Services\PanelOps::trafficChart($user);
+                $hours = (int)$request->getQueryParam('hours',72);
+                if (!in_array($hours,[24,72,168,720],true)) $hours=72;
+                $logs = \App\Services\PanelOps::cache($user->getConnection(),'chart8:'.$user->id.':'.$hours,20,static function()use($user,$hours){
+                    return \App\Services\PanelOps::trafficChart($user,$hours);
+                });
                 $names = array_column(Node::whereIn('id', array_column($logs, 'node_id'))->toBase()->get(['id', 'name']), 'name', 'id');
                 foreach ($logs as $log) {
+                    $log = (object)$log;
                     $bytes = (int) $log->billed;
                     $mb = round($bytes / 1048576, 2);
-                    if ($mb >= 10) {
+                    if ($bytes > 0) {
                         $data[$log->node_id] = [
                             'node_name' => $names[$log->node_id] ?? ('已删除节点 #' . $log->node_id),
                             'ud' => $bytes, 'traffic' => Tools::flowAutoShow($bytes), 'mb' => $mb

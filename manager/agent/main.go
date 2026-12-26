@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const version = "1.1.0"
+const version = "1.2.0"
 
 var home = "/var/lib/metron-agent"
 var errSafe = errors.New("safety check failed")
@@ -64,7 +64,9 @@ type reply struct {
 type agent struct {
 	identity
 	policy
-	client *http.Client
+	client    *http.Client
+	confirmed int64
+	issue     string
 }
 
 func save(path string, b []byte, perm os.FileMode) error {
@@ -118,6 +120,9 @@ func (a *agent) call(p map[string]any) (reply, error) {
 	p["id"] = a.ID
 	p["time"] = time.Now().Unix()
 	p["seq"] = a.Seq
+	p["confirmed"] = a.confirmed
+	p["panel_fp"] = checksum(a.Server)
+	p["issue"] = a.issue
 	raw, e := json.Marshal(p)
 	if e != nil {
 		return out, e
@@ -128,14 +133,17 @@ func (a *agent) call(p map[string]any) (reply, error) {
 	}
 	r.Header.Set("Content-Type", "application/octet-stream")
 	r.Header.Set("X-Agent-Signature", hex.EncodeToString(ed25519.Sign(a.Private, append([]byte("bm1\n"), raw...))))
+	a.issue = "network"
 	res, e := a.client.Do(r)
 	if e != nil {
 		return out, e
 	}
 	defer res.Body.Close()
+	a.issue = "http_" + strconv.Itoa(res.StatusCode)
 	if res.StatusCode != 200 {
 		return out, fmt.Errorf("HTTP %d", res.StatusCode)
 	}
+	a.issue = "response"
 	var envelope struct{ Data, Sig string }
 	if json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&envelope) != nil {
 		return out, errSafe
@@ -145,9 +153,16 @@ func (a *agent) call(p map[string]any) (reply, error) {
 		return out, e
 	}
 	sig, e := hex.DecodeString(envelope.Sig)
-	if e != nil || !ed25519.Verify(a.Server, append([]byte("reply1\n"), data...), sig) || json.Unmarshal(data, &out) != nil || out.Seq != a.Seq || out.ID != a.ID || out.Expires < time.Now().Unix() {
+	if e != nil || !ed25519.Verify(a.Server, append([]byte("reply1\n"), data...), sig) {
+		a.issue = "signature"
 		return reply{}, errSafe
 	}
+	if json.Unmarshal(data, &out) != nil || out.Seq != a.Seq || out.ID != a.ID || out.Expires < time.Now().Unix() {
+		a.issue = "expired_or_sequence"
+		return reply{}, errSafe
+	}
+	a.confirmed = a.Seq
+	a.issue = ""
 	return out, nil
 }
 func (a *agent) report(r result) (reply, error) { return a.call(map[string]any{"report": r}) }
@@ -198,6 +213,17 @@ func (a *agent) cycle() (bool, error) {
 		return false, e
 	}
 	if j.Task.ID > 0 {
+		if j.Task.Action == "agent_update" && j.Last.State == "running" && j.Last.Detail == "agent_switch" {
+			j.Last.State = "failed"
+			j.Last.Detail = "agent_rollback"
+			if version == j.Task.Release.Version && ownDigest() == j.Task.Release.Digest {
+				j.Last.State = "ok"
+				j.Last.Detail = "agent_ready"
+			}
+			if e := record("journal", j); e != nil {
+				return false, e
+			}
+		}
 		if j.Last.State == "running" {
 			j.Last.State = "failed"
 			j.Last.Detail = "interrupted"
@@ -211,6 +237,11 @@ func (a *agent) cycle() (bool, error) {
 		if _, e := a.report(j.Last); e != nil {
 			return false, e
 		}
+		if j.Task.Action == "agent_update" && j.Last.State == "ok" {
+			if e := record("agent-confirmed", j.Task.ID); e != nil {
+				return false, e
+			}
+		}
 		if e := record("last", j.Last.Job); e != nil {
 			return false, e
 		}
@@ -219,13 +250,13 @@ func (a *agent) cycle() (bool, error) {
 		}
 	}
 	list := discover(a.Panel)
-	out, e := a.call(map[string]any{"writable": a.Writable, "instances": inventory(list), "info": metrics()})
-	if e != nil || out.Job == nil {
-		return out.Fast, e
-	}
 	var last int64
 	if e := readJSON(filepath.Join(home, "last"), &last); e != nil && !os.IsNotExist(e) {
 		return false, e
+	}
+	out, e := a.call(map[string]any{"writable": a.Writable, "instances": inventory(list), "info": metrics(), "completed": last})
+	if e != nil || out.Job == nil {
+		return out.Fast, e
 	}
 	if !a.Writable || out.Job.ID <= last {
 		return false, errSafe
@@ -241,6 +272,9 @@ func (a *agent) cycle() (bool, error) {
 	j.Last.Detail = "inventory"
 	for _, i := range list {
 		if i.Ref == j.Task.Ref && same(i.Nodes, j.Task.Nodes) && len(i.Nodes) > 0 && i.Safe {
+			if j.Task.Action == "agent_update" {
+				return a.updateAgent(&j)
+			}
 			j.Old = i
 			a.perform(&j)
 			break
@@ -253,6 +287,12 @@ func (a *agent) cycle() (bool, error) {
 }
 func same(a, b []int) bool { return fmt.Sprint(a) == fmt.Sprint(b) }
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "restore-agent" {
+		if restoreAgent(os.Args[2]) != nil {
+			log.Fatal("restore failed")
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "version" {
 		fmt.Println(version)
 		return
@@ -283,6 +323,22 @@ func main() {
 	if readJSON("/etc/metron-agent/policy.json", &a.policy) != nil {
 		log.Fatal("invalid local policy")
 	}
+	if len(os.Args) == 3 && os.Args[1] == "trust-panel" {
+		key, err := hex.DecodeString(os.Args[2])
+		if err != nil || len(key) != ed25519.PublicKeySize || a.Code != "" {
+			log.Fatal("invalid public key or identity")
+		}
+		var pending journal
+		if err = readJSON(filepath.Join(home, "journal"), &pending); (err != nil && !os.IsNotExist(err)) || pending.Task.ID != 0 {
+			log.Fatal("pending job")
+		}
+		a.Server = key
+		if err = record("identity", a.identity); err != nil {
+			log.Fatal("save failed")
+		}
+		fmt.Println(checksum(key))
+		return
+	}
 	for {
 		if a.Code != "" {
 			if a.register() != nil {
@@ -292,7 +348,11 @@ func main() {
 		}
 		fast, e := a.cycle()
 		if e != nil {
-			log.Print("heartbeat or local check failed")
+			reason := a.issue
+			if reason == "" {
+				reason = "local_check"
+			}
+			log.Printf("exchange failed: %s", reason)
 		}
 		n, _ := rand.Int(rand.Reader, big.NewInt(6))
 		delay := 27 + n.Int64()

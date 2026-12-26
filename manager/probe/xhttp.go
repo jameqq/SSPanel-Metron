@@ -19,11 +19,20 @@ func check(raw []byte) bool {
 		return false
 	}
 	defer v.Close()
-	t := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-		return core.Dial(ctx, v, xnet.TCPDestination(xnet.DomainAddress("www.gstatic.com"), 443))
+	for _, host := range []string{"cp.cloudflare.com", "www.gstatic.com"} {
+		if checkTarget(v, host) {
+			return true
+		}
+	}
+	return false
+}
+
+func checkTarget(v *core.Instance, host string) bool {
+	t := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return core.Dial(ctx, v, xnet.TCPDestination(xnet.DomainAddress(host), 443))
 	}}
-	c := http.Client{Transport: t, Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := c.Get("https://www.gstatic.com/generate_204")
+	c := http.Client{Transport: t, Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := c.Get("https://" + host + "/generate_204")
 	if err != nil {
 		return false
 	}

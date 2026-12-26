@@ -29,15 +29,17 @@
   };
  }else subs.prepend(...chosen);
  get('mode').onclick=()=>{raw=!raw;get('mode').setAttribute('aria-pressed',String(raw));get('mode').textContent=(raw?'原始':'计费')+'流量 ⇄';draw()};
- let rankState='idle';
+ let rankState='idle',serial=0;
+ get('window').onchange=()=>{rankState='idle';nodes()};
  async function nodes(){
   if(rankState!=='idle')return;
-  const list=get('rank');
+  const list=get('rank'),seq=++serial;
   rankState='loading';get('node-total').textContent='';list.textContent='正在读取节点流量…';
   try{
-   const r=await fetch('/user/ajax_data/chart/index_node_traffic',{cache:'no-store',headers:{'X-Requested-With':'XMLHttpRequest'}});
+   const r=await fetch('/user/ajax_data/chart/index_node_traffic?hours='+get('window').value,{cache:'no-store',headers:{'X-Requested-With':'XMLHttpRequest'}});
    if(!r.ok)throw Error();
    const d=await r.json();
+   if(seq!==serial)return;
    if(!d||![0,1].includes(d.ret))throw Error();
    const rows=Object.values(d.data||{}).filter(x=>x.ud>0).sort((a,b)=>b.ud-a.ud);
    const sum=rows.reduce((s,x)=>s+Number(x.ud),0);
@@ -51,6 +53,7 @@
    if(!rows.length)list.textContent='这段时间没有符合条件的节点';
    rankState='ready';
   }catch{
+   if(seq!==serial)return;
    rankState='idle';const retry=document.createElement('button');retry.type='button';retry.textContent='读取失败，点击重试';retry.onclick=nodes;list.replaceChildren(retry);
   }
  }
@@ -97,9 +100,11 @@
    get('pct').textContent=pct+'%';home.querySelector('.ub-meter i').style.width=Math.min(100,pct)+'%';
    if(d.period){
     const next=new Date((d.period.next+28800)*1000).toISOString().slice(0,10);
-    get('next').textContent=d.period.expiresFirst?'重置日 '+next+' · 需先续费':'下次重置　'+next;
+    const left=Math.max(0,Math.ceil((d.period.next-d.asOf)/86400));
+    get('next').textContent=d.period.expiresFirst?'重置日 '+next+' · 需先续费':'下次重置 '+next+' · 约 '+left+' 天';
     get('period').textContent='本周期 '+date(d.period.start)+' 起 · 已扣 '+fmt(d.used)+(pct>=100?' · 额度已用完':pct>=90?' · 额度即将用尽':'');
    }
+   if(d.expires>0)home.querySelector('.ub-amount').title='到期前剩余 '+Math.max(0,Math.ceil((d.expires-d.asOf)/3600))+' 小时';
    data=d;get('yesterday').textContent='昨日　'+fmt(d.series[28]);draw();
    const s=d.sync;
    get('sync').hidden=!+s.total;

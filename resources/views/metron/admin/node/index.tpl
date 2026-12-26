@@ -35,7 +35,7 @@
 <div class="op-table"><table><thead><tr><th>选择</th><th>节点 / 配置</th><th>在线状态</th><th>人数</th><th>负载</th><th>状态来源</th><th>最近心跳</th><th>流量上报</th><th>关联 VPS / 部署 / 运行</th><th>后端版本</th><th>用户列表确认</th><th>待确认账号</th><th>待补报 / 隔离</th><th>等级 / 倍率</th><th>入口检测</th></tr></thead><tbody></tbody></table></div>
 </div></details>
 <link rel="stylesheet" href="/assets/node457/panel.css">
-<script defer src="/assets/node457/health.js?v=bm01"></script>
+<script defer src="/assets/node457/health.js?v=ops120"></script>
 
                             <p>显示表项:
                                 {include file='table/checkbox.tpl'}

@@ -1,6 +1,6 @@
 # Metron VPS 运维中心
 
-本分支以部署机器导出的面板提交 `8750751` 及该机器实际使用的源码为基础。适用于已经具有父节点与流量统计扩展的面板。分支不包含生产环境参数、数据库、服务器身份、编译缓存、站点生成的订阅规则文件或签名程序包。保留现有规则文件生成流程。仓库内旧的全新安装 SQL 不等同于现役数据库，不能直接用它覆盖现有面板。
+本版以部署站点实际源码及 Agent 1.2.0 为基础。适用于已经具有父节点与流量统计扩展的面板。分支不包含生产环境参数、数据库、服务器身份、编译缓存、站点生成的订阅规则文件或签名程序包。保留现有规则文件生成流程。仓库内旧的全新安装 SQL 不等同于现役数据库，不能直接用它覆盖现有面板。
 
 ## 目录与边界
 
@@ -25,7 +25,7 @@ mkdir -p public/manager
   go test ./...
   go vet ./...
   for arch in amd64 arm64; do
-    CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -mod=readonly -trimpath -ldflags '-s -w' -o "../../public/manager/linux-$arch" .
+    CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -mod=readonly -buildvcs=false -trimpath -ldflags '-s -w' -o "../../public/manager/linux-$arch" .
   done
 )
 install -m0644 manager/install.sh public/manager/install.sh
@@ -38,11 +38,19 @@ set -e
 php manager/test.php
 install -d -m0700 -o www -g www storage/manager
 php manager/console.php migrate
+php manager/maintenance.php schema
+runuser -u www -- php manager/maintenance.php daily
 chown root:www storage/manager/secret
 chmod 0640 storage/manager/secret
 ```
 
 将 `storage/manager/secret` 单独做加密备份。每分钟由 Web 账户在项目根目录执行 `php manager/console.php tick`，用于定时任务、暂停失联任务、清理七天前的指标与发送告警。不要使用 root 执行定时巡检。新接口禁止 CDN 缓存和浏览器挑战。禁止代理和调试工具记录绑定码、请求正文和管理员密码。
+
+### 1.2.0 部署检查
+
+更新已有站点时，先核实原签名密钥存在且与已绑定主机匹配。密钥丢失时先从备份恢复。新版的 `manager/maintenance.php schema` 使用 `manager/ops8.sql` 创建流量汇总、重复报告计数和节点变更记录表。上线前完成迁移。XHTTP 探针和 `manager/probe/check.php` 需配套更新。
+
+定时任务示例见 `manager/ops8.cron.example`。核对站点路径、PHP 路径和运行用户。检查 `manager/backup.sh` 的站点、服务和证书目录后，把经过审核的副本安装到 `/usr/local/sbin/sspanel-backup8`，仅 root 可写和执行。首次手动运行并确认备份校验通过，再启用定时任务。该脚本依赖 Python 3、GnuPG、OpenSSL、mysqldump 和 runuser。备份密钥与加密归档须另行安全保存。用 `php manager/maintenance.php check` 检查签名、探针、备份、归档和已绑定主机状态。
 
 ## 自动同步 GitHub 和 Docker Hub
 
@@ -62,22 +70,24 @@ chmod 0640 storage/manager/secret
 
 ## 首次绑定
 
-1. 在后台「节点 → VPS 运维中心 → 添加服务器」填写名称与地区。使用与 XrayR 配置内 ApiHost 一致的 HTTPS 域名。复制安装命令，绑定码只在终端提示时输入。
+1. 在后台「节点 → VPS 运维中心 → 新增节点 / VPS」填写名称与分组，之后可在服务器详情修改。使用与 XrayR 配置内 ApiHost 一致的 HTTPS 域名。复制安装命令，绑定码只在终端提示时输入。
 2. VPS 需为 Linux amd64 或 arm64，具备 systemd、bash、curl、sha256sum 和支持 Ed25519 原始签名验证的 OpenSSL 3。绑定凭证 15 分钟后过期。命令先校验安装脚本摘要，脚本再用绑定码携带的公钥验证程序签名。
 3. Agent 只主动向面板 `/api/agent/v1/exchange` 发送签名请求。各主机使用独立 Ed25519 密钥和持久化请求序号。面板回复绑定主机 ID、请求序号和过期时间。VPS 和面板都需要校时。注册后约 30 秒一次心跳，监控详情临时缩短间隔。
 4. 在「服务器」和「实例管理」核对是否出现预期的主节点。若结果为空，检查 ApiHost、PanelType、ApiConfig.NodeID 和服务配置路径。示例 curl 命令和绑定码不应保存在工单中。
 5. 服务由 `systemctl status metron-agent` 检查，日志使用 `journalctl -u metron-agent`。停止并撤销后保留身份私钥，历史备份解密依赖它。
 
+新 VPS 选择联合安装。Agent 启动后，安装器通过已固定提交和摘要的 [XrayR-release1](https://github.com/jameqq/XrayR-release1) 脚本安装后端。先编辑 `/etc/XrayR/config.yml`，再执行 `systemctl enable --now XrayR`。已有 Shell 或 Docker 部署应选择仅安装 Agent。服务器名称与节点 ID 独立。
+
 ## 从监控切换到可管理
 
-默认 `Writable` 为 false。Agent 1.1 在 `Probe` 为空且 `Proxies` 为空时使用面板自动验证。升级前每个关联主节点必须在最近 180 秒有 API 心跳，并有同一条记录的双向流量或通过面板主动检查。切换或回滚后，以面板签名回复的时间重新计时，在 210 秒内逐节点检查新心跳和新流量。带采样起点的记录必须完整落在窗口内。旧后端仅有接收时间，无法排除所有延迟上报。被动验证不能证明指定客户端的协议握手。缺少双向流量时，已启用的面板探针会使用专用账号检查空闲节点。无证据时切换前停止，切换后超时回滚并暂停批次。
+联合安装和允许管理模式会在新策略中设置 `Writable` 为 true，只监控模式为 false。已有策略不会被覆盖。Agent 1.1 及以上在 `Probe` 为空且 `Proxies` 为空时使用面板自动验证。升级前每个关联主节点必须在最近 180 秒有 API 心跳，并有同一条记录的双向流量或通过面板主动检查。切换或回滚后，以面板签名回复的时间重新计时，在 210 秒内逐节点检查新心跳和新流量。带采样起点的记录必须完整落在窗口内。旧后端仅有接收时间，无法排除所有延迟上报。被动验证不能证明指定客户端的协议握手。缺少双向流量时，已启用的面板探针会使用专用账号检查空闲节点。无证据时切换前停止，切换后超时回滚并暂停批次。
 
 ### 面板主动验证空闲节点
 
 只在面板机安装一次。Agent 1.1.0 及以上沿用现有签名协议。未配置时保留流量检查。缺少心跳时不会启动主动验证。排除测试用户本人的流量，防止失败请求产生的上下行字节被误当成成功。每次切换和回滚分别验证，结果不跨任务缓存。只在任务进行时通过本机 Unix 套接字传递任务和空闲节点编号。测试账号的凭证不写入仓库、日志或 Agent 回复，真实访问按原规则计费。
 
 1. 备份面板运维服务、管理页面与原探针配置，确认当前没有升级任务。准备一个无管理员权限、可用且有额度的专用普通用户。确保其等级和分组可以访问目标节点。在站点目录 `storage/manager/probe-user` 写入该用户的十进制 ID，权限 0640，属主 root，属组与 PHP 相同。不要填写订阅地址或 UUID。
-2. 在与后端匹配的 XrayRP 源码目录中编译，采用其锁定的依赖。验证版本使用提交 `c4cad10` 和 Go 1.27。将下方文件名改成面板源码的实际绝对路径。在目标服务器上将生成的 Linux 程序安装为 `/opt/metron-probe/xhttp`，root 所有，权限 0755。
+2. 在与后端匹配的 XrayRP 源码目录中编译，采用其锁定的依赖。本版验证使用 XrayRP 9.12.27 锁定的 Xray-core `cb0b20ee851d` 和 Go 1.27。将下方文件名改成面板源码的实际绝对路径。在目标服务器上将生成的 Linux 程序安装为 `/opt/metron-probe/xhttp`，root 所有，权限 0755。
 
 ```bash
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '-s -w' -o xhttp /path/to/SSPanel-Metron/manager/probe/xhttp.go
@@ -85,12 +95,14 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '-s -w' -o xht
 
 3. 其余线路使用 Mihomo 的单节点延迟检测。将已校验的 Linux 程序放在 `/opt/metron-probe/mihomo`，权限同上。测试使用 MetaCubeX/mihomo v1.19.35 的 linux-amd64-compatible 压缩包，SHA-256 为 `798912cbd19709af3851cfa774870c60750f6475d78dbf3379b56c68cd81ed6f`。不同架构需要分别核对官方发布摘要。
 4. 复制 `manager/probe/check.php` 至站点同一位置。核对两个 systemd 模板中的网站路径、PHP CLI 路径、用户和组后，将模板以 0644 安装到 /etc/systemd/system。执行 `systemctl daemon-reload` 和 `systemctl enable --now metron-probe.socket`。只有这个按需启动的进程需要 proc_open，不要修改 PHP-FPM 的函数限制。临时客户端配置存放于每次进程独享的内存文件系统。服务无对外管理端口。
-5. 先在测试机用真实线路检查，通过后再分批升级。每次最多验证 32 个空闲主节点，目标为 `https://www.gstatic.com/generate_204`，禁用直连回退。跳过证书校验的线路、无法映射的配置以及含自定义 extra 或 ECH 的 XHTTP 线路会拒绝主动检查，可使用原有本地探针。任务日志中的主动验证记录仅关联任务号。
+5. 先在测试机用真实线路检查，通过后再分批升级。每次最多验证 32 个空闲主节点，优先通过节点访问 `https://cp.cloudflare.com/generate_204`，失败后尝试 `https://www.gstatic.com/generate_204`，禁用直连回退。跳过证书校验的线路、无法映射的配置以及含自定义 extra 或 ECH 的 XHTTP 线路会拒绝主动检查，可使用原有本地探针。任务日志中的主动验证记录仅关联任务号。
 6. 停用前等待所有任务完成。移走 `storage/manager/probe-user` 并执行 `systemctl disable --now metron-probe.socket`，恢复流量验证。需要完整回滚时再恢复备份文件并清除对应的模板编译缓存。
 
 原有本机主动探针仍优先。只要设置其中任一字段，所有节点都必须有独立的 127.0.0.1 SOCKS5 端口并能通过对应节点访问 HTTPS 探测地址获得 2xx。禁止直连回退，探针不完整或失败时不会改用流量验证。
 
-已绑定的 1.0.0 主机可在原绑定网站的服务器卡片复制更新命令。确认无执行中或将开始的计划任务，在 VPS 本机运行一次。需要 Python 3 和 OpenSSL 3。安装程序使用原身份中保存的公钥验签，备份到 /var/lib/metron-agent/previous.*，只重启 metron-agent。若新心跳中断，确认无任务后用备份恢复 /usr/local/bin/metron-agent 并重启 Agent。
+Agent 1.2.0 起支持独立升级。面板提供更高版本的签名包后，在服务器详情或批量升级中选择升级 Agent。同一主机只执行一次，切换失败会尝试恢复原程序。发布新版时同步更新 `manager/agent/main.go` 与 `BackendManager::AGENT_VERSION`，重新构建并签名。切勿把站点签名私钥放入仓库。
+
+已绑定的 1.0.0 和 1.1.0 主机可在原绑定网站的服务器卡片复制更新命令。确认无执行中或将开始的计划任务，在 VPS 本机运行一次。需要 Python 3 和 OpenSSL 3。安装程序使用原身份中保存的公钥验签，备份到 /var/lib/metron-agent/previous.*，只重启 metron-agent。若新心跳中断，确认无任务后用备份恢复 /usr/local/bin/metron-agent 并重启 Agent。
 
 以下为本机 `/etc/metron-agent/policy.json` 的示例。把示例 ID、端口和探测地址替换成测试环境实际值，确认可用后才将 Writable 改为 true，再执行 `systemctl restart metron-agent`。
 

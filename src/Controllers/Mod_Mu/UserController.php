@@ -228,7 +228,9 @@ class UserController extends BaseController
         }
 
         $db = $node->getConnection();
-        $ok = $db->transaction(static function () use ($db, $data, $node, $node_id, $batch) {
+        $repeat=false;
+        $ok = $db->transaction(static function () use ($db, $data, $node, $node_id, $batch, &$repeat) {
+            $repeat=false;
             $now = time();
             $end = $batch['period_end'] ?? $now;
             if ($batch !== null) {
@@ -237,6 +239,7 @@ class UserController extends BaseController
                     (node_id, report_id, digest, period_start, period_end, received_at)
                     VALUES (?, ?, ?, ?, ?, ?)', [$node_id, $batch['report_id'], $digest, $batch['period_start'], $end, $now]);
                 if (!$inserted) {
+                    $repeat=true;
                     $prior = $db->table('sspanel_traffic_batches')->where('node_id', $node_id)
                         ->where('report_id', $batch['report_id'])->lockForUpdate()->first();
                     return $prior && hash_equals($prior->digest, $digest);
@@ -320,6 +323,12 @@ class UserController extends BaseController
             }
             return true;
         },3);
+        if ($repeat) {
+            // A monitoring failure must not change the idempotent acknowledgement.
+            try{
+                $db->statement('INSERT INTO ops8_reports(node_id,hour_at,duplicates,conflicts) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE duplicates=duplicates+VALUES(duplicates),conflicts=conflicts+VALUES(conflicts)',[$node_id,intdiv(time(),3600)*3600,(int)$ok,(int)!$ok]);
+            }catch(\Throwable $e){error_log('ops8 repeat metric unavailable');}
+        }
         if (!$ok) {
             return $response->withJson(['ret' => 0], 409);
         }
