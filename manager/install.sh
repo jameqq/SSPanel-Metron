@@ -54,10 +54,54 @@ echo
 [[ "$code" =~ ^[0-9]+\.[a-f0-9]{48}\.([0-9a-f]{64})$ ]] || exit 4
 pin=${BASH_REMATCH[1]}
 fi
-{ echo '-----BEGIN PUBLIC KEY-----'; printf '%b' "$(printf '302a300506032b6570032100%s' "$pin" | sed 's/../\\x&/g')" | openssl base64;echo '-----END PUBLIC KEY-----'; } > "$tmp/public.pem"
+verify_agent() {
+    [[ -s "$tmp/agent" && $(wc -c < "$tmp/signature") -eq 64 ]] || return 1
+    case "$(openssl version)" in
+        'OpenSSL 3.'*)
+            { echo '-----BEGIN PUBLIC KEY-----'; printf '%b' "$(printf '302a300506032b6570032100%s' "$pin" | sed 's/../\\x&/g')" | openssl base64;echo '-----END PUBLIC KEY-----'; } > "$tmp/public.pem" || return 1
+            openssl pkeyutl -verify -pubin -inkey "$tmp/public.pem" -rawin -in "$tmp/agent" -sigfile "$tmp/signature"
+            ;;
+        'OpenSSL 1.1.1'*)
+            # The 1.1.1 CLI lacks -rawin. Use the system Ed25519 one-shot EVP API.
+            python3 -I -S - "$pin" "$tmp/agent" "$tmp/signature" <<'PY'
+import ctypes as c
+import sys
+from pathlib import Path
+
+lib = c.CDLL('libcrypto.so.1.1')
+ptr, size = c.c_void_p, c.c_size_t
+
+def api(name, result, *args):
+    fn = getattr(lib, name)
+    fn.restype, fn.argtypes = result, args
+    return fn
+
+nid = api('OBJ_txt2nid', c.c_int, c.c_char_p)(b'1.3.101.112')
+pub = bytes.fromhex(sys.argv[1])
+data = Path(sys.argv[2]).read_bytes()
+sig = Path(sys.argv[3]).read_bytes()
+if not nid or len(pub) != 32 or len(sig) != 64 or not data:
+    sys.exit(1)
+key = api('EVP_PKEY_new_raw_public_key', ptr, c.c_int, ptr, ptr, size)(nid, None, pub, len(pub))
+ctx = api('EVP_MD_CTX_new', ptr)()
+try:
+    init = api('EVP_DigestVerifyInit', c.c_int, ptr, ptr, ptr, ptr, ptr)
+    verify = api('EVP_DigestVerify', c.c_int, ptr, ptr, size, ptr, size)
+    if not ctx or not key or init(ctx, None, None, None, key) != 1:
+        sys.exit(1)
+    if verify(ctx, sig, len(sig), data, len(data)) != 1:
+        sys.exit(1)
+finally:
+    api('EVP_MD_CTX_free', None, ptr)(ctx)
+    api('EVP_PKEY_free', None, ptr)(key)
+PY
+            ;;
+        *) echo '需要 OpenSSL 3.x 或 1.1.1' >&2; return 1 ;;
+    esac
+}
 curl --max-time 180 --retry 2 -fsS "$panel/manager/linux-$arch" -o "$tmp/agent"
 curl --max-time 30 -fsS "$panel/manager/linux-$arch.sig" -o "$tmp/signature"
-openssl pkeyutl -verify -pubin -inkey "$tmp/public.pem" -rawin -in "$tmp/agent" -sigfile "$tmp/signature" || { echo '请检查签名和 OpenSSL 3 支持';exit 5; }
+verify_agent || { echo 'Agent 验签失败，已停止安装。请核对签名和绑定网站，OpenSSL 1.1.1 还需 Python 3、ctypes 和 libcrypto.so.1.1。' >&2;exit 5; }
 if [[ ${2:-} == update ]];then
     if cmp -s "$tmp/agent" "$bin";then echo 'Agent 已是当前版本';exit 0;fi
     backup=$(mktemp -d "$dir/previous.XXXXXXXX")

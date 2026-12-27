@@ -76,7 +76,7 @@ chmod 0640 storage/manager/secret
 ## 首次绑定
 
 1. 在后台「节点 → VPS 运维中心 → 新增节点 / VPS」填写名称与分组，之后可在服务器详情修改。使用与 XrayR 配置内 ApiHost 一致的 HTTPS 域名。复制安装命令，绑定码只在终端提示时输入。
-2. VPS 需为 Linux amd64 或 arm64，具备 systemd、bash、curl、sha256sum 和支持 Ed25519 原始签名验证的 OpenSSL 3。绑定凭证 15 分钟后过期。命令先校验安装脚本摘要，脚本再用绑定码携带的公钥验证程序签名。
+2. VPS 需为 Linux amd64 或 arm64，具备 systemd、bash、curl、sha256sum 和OpenSSL 3.x 或 1.1.1（旧版需 Python 3、标准库 ctypes 和系统 libcrypto.so.1.1）。绑定凭证 15 分钟后过期。命令先校验安装脚本摘要，脚本再用绑定码携带的公钥验证程序签名。
 3. Agent 只主动向面板 `/api/agent/v1/exchange` 发送签名请求。各主机使用独立 Ed25519 密钥和持久化请求序号。面板回复绑定主机 ID、请求序号和过期时间。VPS 和面板都需要校时。注册后约 30 秒一次心跳，监控详情临时缩短间隔。
 4. 在「服务器」和「实例管理」核对是否出现预期的主节点。若结果为空，检查 ApiHost、PanelType、ApiConfig.NodeID 和服务配置路径。示例 curl 命令和绑定码不应保存在工单中。
 5. 服务由 `systemctl status metron-agent` 检查，日志使用 `journalctl -u metron-agent`。停止并撤销后保留身份私钥，历史备份解密依赖它。
@@ -107,7 +107,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags '-s -w' -o xht
 
 Agent 1.2.0 起支持独立升级。面板提供更高版本的签名包后，在服务器详情或批量升级中选择升级 Agent。同一主机只执行一次，切换失败会尝试恢复原程序。发布新版时同步更新 `manager/agent/main.go` 与 `BackendManager::AGENT_VERSION`，重新构建并签名。切勿把站点签名私钥放入仓库。
 
-已绑定的 1.0.0 和 1.1.0 主机可在原绑定网站的服务器卡片复制更新命令。确认无执行中或将开始的计划任务，在 VPS 本机运行一次。需要 Python 3 和 OpenSSL 3。安装程序使用原身份中保存的公钥验签，备份到 /var/lib/metron-agent/previous.*，只重启 metron-agent。若新心跳中断，确认无任务后用备份恢复 /usr/local/bin/metron-agent 并重启 Agent。
+已绑定的 1.0.0 和 1.1.0 主机可在原绑定网站的服务器卡片复制更新命令。确认无执行中或将开始的计划任务，在 VPS 本机运行一次。需要 Python 3 和 OpenSSL 3.x 或 1.1.1。安装程序使用原身份中保存的公钥验签，备份到 /var/lib/metron-agent/previous.*，只重启 metron-agent。若新心跳中断，确认无任务后用备份恢复 /usr/local/bin/metron-agent 并重启 Agent。
 
 以下为本机 `/etc/metron-agent/policy.json` 的示例。把示例 ID、端口和探测地址替换成测试环境实际值，确认可用后才将 Writable 改为 true，再执行 `systemctl restart metron-agent`。
 
