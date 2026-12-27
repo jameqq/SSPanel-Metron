@@ -76,7 +76,7 @@
  </nav>
  <p hidden role="status" id="ub-sync"></p>
 </section>
-<script defer src="/assets/node457/usage.js?v=ops120"></script>
+<script defer src="/assets/node457/usage.js?v=ops121"></script>
 <div class="ub-tools">
  <section id="home-subscription" class="ub-card">
   <h3>订阅管理</h3>

@@ -470,7 +470,12 @@ func (a *agent) perform(j *journal) {
 		}
 	}
 	if job.Action != "backup" {
-		if reason := a.preflight(j); reason != "" {
+		reason := a.preflight(j)
+		if reason == "probe_api" || reason == "probe_idle" {
+			time.Sleep(5 * time.Second)
+			reason = a.preflight(j)
+		}
+		if reason != "" {
 			j.Last.Detail = reason
 			return
 		}

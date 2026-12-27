@@ -283,6 +283,7 @@ func metrics() map[string]any {
 		data["rx"] = int64(float64(rx-prev.rx) / d)
 		data["tx"] = int64(float64(tx-prev.tx) / d)
 	}
+	data["rx_total"], data["tx_total"] = rx, tx
 	prev.rx, prev.tx, prev.total, prev.idle, prev.t = rx, tx, total, idle, time.Now()
 	var up float64
 	fmt.Sscan(content("/proc/uptime"), &up)

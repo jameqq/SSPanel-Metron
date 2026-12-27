@@ -77,12 +77,11 @@ if [[ ${2:-} == update ]];then
     exit 6
 fi
 if [[ "$mode" == full ]];then
-    ref=4531defb928dbb588080f341ccdb2987b1e5e453
+    ref=fc9b176cd47c7d3be6c6eeb311ba282552b74cd6
     curl --max-time 60 --retry 2 -fsS "https://raw.githubusercontent.com/jameqq/XrayR-release1/$ref/install.sh" -o "$tmp/upstream"
-    echo "d677a45e8ed7db86782161d47d2c775df235190f90a16506c2728386346fca5f  $tmp/upstream" | sha256sum -c -
-    # Pin service, config and CLI to the reviewed installer. Never enable an unconfigured service.
-    sed -e "s|/master\"$|/$ref\"|" -e 's/systemctl enable XrayR || {/: || {/' \
-        -e 's/已设置开机自启/等待手动配置/' "$tmp/upstream" > "$tmp/install-backend"
+    echo "08416c862b802a8831c304b602182e9972403c438d342ca4072bac33fb86cba6  $tmp/upstream" | sha256sum -c -
+    # The pinned installer already leaves a new service stopped for manual configuration.
+    sed -e "s|/master\"$|/$ref\"|" "$tmp/upstream" > "$tmp/install-backend"
     bash -n "$tmp/install-backend"
 fi
 install -d -m 0700 "$dir" /etc/metron-agent

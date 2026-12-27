@@ -15,6 +15,7 @@
                         <div class="card-inner">
                             <details id="ops" class="card">
 <summary>节点健康与批量管理</summary>
+<p>点击「多地 TCP」将入口地址和端口交给 Ping.pe 检测。境外可达、境内多地持续失败时可能存在区域限制。全部失败时先检查服务和防火墙。此检测无法判断 UDP 或代理认证。旧版 Trojan 按订阅下发端口检测，鼠标悬停可查看目标。</p>
 <div class="op-wrap">
 <div class="op-line"><strong id="op-summary">展开后加载</strong><button type="button" id="op-refresh">刷新</button><small>展开时每分钟刷新，在线状态来自主节点，TCP 仅检查入口端口。</small></div>
 <p id="op-alert" role="status"></p>
@@ -35,7 +36,7 @@
 <div class="op-table"><table><thead><tr><th>选择</th><th>节点 / 配置</th><th>在线状态</th><th>人数</th><th>负载</th><th>状态来源</th><th>最近心跳</th><th>流量上报</th><th>关联 VPS / 部署 / 运行</th><th>后端版本</th><th>用户列表确认</th><th>待确认账号</th><th>待补报 / 隔离</th><th>等级 / 倍率</th><th>入口检测</th></tr></thead><tbody></tbody></table></div>
 </div></details>
 <link rel="stylesheet" href="/assets/node457/panel.css">
-<script defer src="/assets/node457/health.js?v=ops120"></script>
+<script defer src="/assets/node457/health.js?v=ops121"></script>
 
                             <p>显示表项:
                                 {include file='table/checkbox.tpl'}

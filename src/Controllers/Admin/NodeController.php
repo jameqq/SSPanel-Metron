@@ -58,6 +58,7 @@ class NodeController extends AdminController
                 'waiting'=>(int)($waiting[$p->id]??0),'probe'=>($state[$n->id]->entry_checked??0)>time()-300 ? (int)$state[$n->id]->entry_ok : null,
                 'users' => ($log->log_time ?? 0) > time()-300 ? (int) $log->online_user : null,
                 'load' => ($loads[$p->id]->log_time ?? 0) > time()-300 ? round((float) $loads[$p->id]->load * 100) : null,
+                'tcp_target'=>$this->tcpTarget($n),
                 'duplicate' => $counts[$signatures[$n->id]] > 1
             ];
         }
@@ -170,6 +171,67 @@ class NodeController extends AdminController
             'preview'=>['v2rayN / v2rayNG / FancySS'=>$uri,
                 'Shadowrocket'=>\App\Utils\AppURI::getShadowrocketURI($item),
                 'Mihomo'=>$meta ?? '不支持，已过滤','sing-box'=>$sing ?? '不支持，已过滤']]);
+    }
+
+    private function tcpTarget($node)
+    {
+        $parts=explode(';',(string)$node->server);
+        switch ((int)$node->sort) {
+            case 0:
+                if((int)$node->mu_only!==1)return null;
+                $host=$node->getServer();
+                $port=$node->port;
+                if(!$port){
+                    $opt=\App\Utils\URL::parse_args($parts[1]??'');
+                    if(!preg_match('/^\d+#(\d+)$/D',$opt['port']??'',$map))return null;
+                    $port=$map[1];
+                }
+                break;
+            case 1:
+                if(count($parts)===2){
+                    $opt=\App\Utils\URL::parse_args($parts[1]);
+                    if(!preg_match('/^\d+#(\d+)$/D',$opt['port']??'',$map))return null;
+                    $host=$opt['server']??$parts[0];
+                    $port=$map[1];
+                }else{
+                    $host=$parts[2]??'';
+                    $port=$parts[3]??0;
+                }
+                break;
+            case 11:
+            case 12:
+            case 13:
+            case 15:
+                if(count($parts)<3)return null;
+                $item=(int)$node->sort===13?Tools::ssv2Array($node->server):Tools::v2Array($node->server);
+                if(in_array(strtolower($item['net']??''),['kcp','mkcp','quic','h3'],true))return null;
+                $host=$item['add']??'';
+                $port=$item['port']??0;
+                break;
+            case 14:
+            case 18:
+                $opt=\App\Utils\URL::parse_args($parts[1]??'');
+                $any=(int)$node->sort===18;
+                if(!$any && in_array(strtolower($opt['type']??$opt['net']??''),['kcp','mkcp','quic','h3'],true))return null;
+                $host=$any&&!empty($opt['relayserver'])?$opt['relayserver']:$parts[0];
+                $port=$any&&!empty($opt['outside_port'])?$opt['outside_port']:($opt['port']??443);
+                // Legacy Trojan subscriptions use the first number, as in Node::getTrojanItem.
+                if(!$any && preg_match('/^(\d+)#\d+$/D',$port,$map))$port=$map[1];
+                break;
+            default:return null;
+        }
+        $host=trim((string)$host,'[] ');
+        if(!ctype_digit((string)$port)||$port<1||$port>65535)return null;
+        if(filter_var($host,FILTER_VALIDATE_IP)){
+            if(!filter_var($host,FILTER_VALIDATE_IP,FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE))return null;
+            if(preg_match('/^(?:0\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.1[89]\.|2(?:2[4-9]|3\d)\.)/',$host))return null;
+            if(strpos($host,':')!==false){
+                if((ord(inet_pton($host)[0])&224)!==32)return null;
+                $host='['.$host.']';
+            }
+        }elseif(!filter_var($host,FILTER_VALIDATE_DOMAIN,FILTER_FLAG_HOSTNAME)
+            ||!preg_match('/\.[a-z]{2,63}$/iD',$host)||preg_match('/\.(local|internal|localhost|lan|invalid)$/iD',$host))return null;
+        return $host.':'.(int)$port;
     }
 
     public function entryCheck($request,$response,$args)
@@ -530,22 +592,23 @@ class NodeController extends AdminController
     public function ajax($request, $response, $args): ResponseInterface
     {
         //得到排序的方式
-        $order        = $request->getParam('order')[0]['dir'];
+        $order        = ($request->getParam('order')[0]['dir']??'')==='desc'?'desc':'asc';
         //得到排序字段的下标
-        $order_column = $request->getParam('order')[0]['column'];
+        $order_column = (int)($request->getParam('order')[0]['column']??0);
         //根据排序字段的下标得到排序字段
-        $order_field  = $request->getParam('columns')[$order_column]['data'];
-        $limit_start  = $request->getParam('start');
-        $limit_length = $request->getParam('length');
-        $search       = $request->getParam('search')['value'];
+        $order_field  = $request->getParam('columns')[$order_column]['data']??'id';
+        $limit_start  = max(0,(int)$request->getParam('start'));
+        $limit_length = (int)$request->getParam('length');
+        $limit_length = $limit_length===-1?2000:max(1,min(2000,$limit_length));
+        $search       = $request->getParam('search')['value']??'';
 
         if ($order_field == 'outaddress' || $order_field == 'op') {
             $order_field = 'server';
         }
 
-        $nodes          = [];
+        if(!in_array($order_field,['id','name','parent_node_id','type','sort','server','node_ip','info','status','traffic_rate','node_group','node_class','node_sort','node_speedlimit','node_bandwidth','node_bandwidth_limit','bandwidthlimit_resetday','node_heartbeat','custom_method','custom_rss','mu_only'],true))$order_field='id';
         $query = Node::query();
-        if ($search) {
+        if ($search!=='') {
             $v          = (int) (new DatatablesHelper())->query('select version()')[0]['version()'];
             $like_str   = ($v < 8 ? 'LIKE' : 'LIKE binary');
             $query->where('id', 'LIKE', "%$search%")
@@ -568,11 +631,11 @@ class NodeController extends AdminController
                 ->orwhere('custom_rss', 'LIKE', "%$search%")
                 ->orwhere('mu_only', 'LIKE', "%$search%");
         }
-        $query_count = clone $query;
-        $nodes = $query->orderByRaw($order_field . ' ' . $order)
+        $total=Node::count();
+        $count_filtered=$search===''?$total:(clone $query)->count();
+        $nodes = $query->orderBy($order_field,$order)
             ->skip($limit_start)->limit($limit_length)
             ->get();
-        $count_filtered = $query_count->count();
 
         $data = [];
         foreach ($nodes as $node) {
@@ -580,8 +643,14 @@ class NodeController extends AdminController
             $tempdata['op']   = '<a class="btn btn-brand" ' . ($node->sort == 999 ? 'disabled' : 'href="/admin/node/' . $node->id . '/edit"') . '>编辑</a>
                 <a class="btn btn-subscription" ' . ($node->sort == 999 ? 'disabled' : 'id="copy_node" value="' . $node->id . '" href="javascript:void(0);" onClick="copy_node(\'' . $node->id . '\')"') . '>复制</a>
                 <a class="btn btn-brand-accent" ' . ($node->sort == 999 ? 'disabled' : 'id="delete" value="' . $node->id . '" href="javascript:void(0);" onClick="delete_modal_show(\'' . $node->id . '\')"') . '>删除</a>';
+            $target=$this->tcpTarget($node);
+            if($target){
+                $tempdata['op'].=' <a class="btn btn-brand" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" title="在 Ping.pe 检测 '.$target.'，仅发送入口地址与端口" href="https://tcp.ping.pe/'.$target.'">多地 TCP</a>';
+            }elseif(in_array((int)$node->sort,[16,17],true)){
+                $tempdata['op'].=' <small title="此协议无法通过 TCP 测试判定">仅 UDP</small>';
+            }
             $tempdata['id']   = $node->id;
-            $tempdata['name'] = $node->name;
+            $tempdata['name'] = htmlspecialchars($node->name,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
             $tempdata['type'] = ((bool) $node->type ? '显示' : '隐藏');
             switch ($node->sort) {
                 case 0:
@@ -638,7 +707,7 @@ class NodeController extends AdminController
         }
         $info = [
             'draw'            => $request->getParam('draw'), // ajax请求次数，作为标识符
-            'recordsTotal'    => Node::count(),
+            'recordsTotal'    => $total,
             'recordsFiltered' => $count_filtered,
             'data'            => $data,
         ];

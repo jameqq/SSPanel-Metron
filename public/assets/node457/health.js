@@ -51,10 +51,17 @@ function render(){
  if(n.bytes!=null)qcell.textContent+=n.bytes<0?' · 大队列':' · '+(n.bytes/1048576).toFixed(2)+' MB';
  qcell.title=(n.gap!=null?'上报时差 '+n.gap+' 秒 · ':'')+'最早积压 '+age(n.oldest)+' · 连续失败 '+(n.failures||0);
  cell('Lv.'+n.level+' / ×'+n.rate);
- if(n.parent&&[11,15,18].includes(n.sort)){
+ const check=cell('');
+ if(n.tcp_target){
+  const link=document.createElement('a');
+  link.href='https://tcp.ping.pe/'+n.tcp_target;link.target='_blank';link.rel='noopener noreferrer';
+  link.referrerPolicy='no-referrer';link.textContent='多地 TCP';link.title='通过 Ping.pe 测试 '+n.tcp_target;
+  check.append(link,document.createTextNode(' '));
+ }else check.textContent=[16,17].includes(n.sort)?'仅 UDP':'—';
+ if(n.tcp_target&&n.parent&&[11,15,18].includes(n.sort)){
  const b=document.createElement('button');b.type='button';b.textContent=n.probe===1?'TCP 可达':n.probe===0?'TCP 未通':'检测 TCP';
- b.onclick=async()=>{b.disabled=true;b.textContent='连接中';try{b.textContent=(await send(n.id+'/entry-check',{})).msg}catch{b.textContent='检测失败'}b.disabled=false};cell('').append(b)
- }else cell(n.parent?'未检测':'—');
+ b.onclick=async()=>{b.disabled=true;b.textContent='连接中';try{b.textContent=(await send(n.id+'/entry-check',{})).msg}catch{b.textContent='检测失败'}b.disabled=false};check.append(b)
+ }
  frag.append(tr);
  }
  tbody.replaceChildren(frag);count();

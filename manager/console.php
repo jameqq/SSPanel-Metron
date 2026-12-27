@@ -34,6 +34,12 @@ if(!flock($lock,LOCK_EX|LOCK_NB))exit;
 $m=App\Services\BackendManager::open();
 $m->tick();
 if(empty($_ENV['enable_telegram'])||empty($_ENV['telegram_token']))exit;
+// Opt in separately when legacy CheckJob mail and node checks are off.
+if(empty($_ENV['enable_detect_offline']) && !empty($_ENV['telegram_chatid']) && is_file($dir.'/node-alerts.enabled')){
+    require __DIR__.'/node-alerts.php';
+    try { checkNodeAlerts($m,$dir); }
+    catch(Throwable $e){error_log('Node alert check failed: '.get_class($e));}
+}
 $admins=$m->rows('SELECT DISTINCT telegram_id FROM user WHERE is_admin=1 AND telegram_id>0');
 if(!$admins)exit;
 function notifyOps($text){
@@ -47,7 +53,7 @@ function notifyOps($text){
     }
     return true;
 }
-foreach($m->rows("SELECT * FROM bm_host WHERE revoked=0 AND seen>0") as $h){
+foreach($m->rows("SELECT h.*,s.renew_on,s.quota_gib FROM bm_host h LEFT JOIN ops9_host s ON s.host=h.id WHERE h.revoked=0 AND h.seen>0") as $h){
     $data=json_decode($h->info,true);
     $alert=$h->seen<time()-120?'离线':(($data['disk']??0)>85?'磁盘占用过高':'');
     if($alert==='' && ($data['link']??'')==='signature')$alert='签名密钥不匹配';
@@ -62,6 +68,10 @@ foreach($m->rows("SELECT * FROM bm_host WHERE revoked=0 AND seen>0") as $h){
             $x=json_decode($row->sample,true);return $x['cpu']>90||$x['mem']>90;
         }))===5)$alert='连续高负载';
     }
+    if(!$alert && $h->renew_on && $h->renew_on<=date('Y-m-d',strtotime('+7 days')))
+        $alert=$h->renew_on<date('Y-m-d')?'已过续费日':'七天内到期';
+    if(!$alert && $h->quota_gib && ($data['month']??'')===date('Y-m') && $data['bytes']>=0.9*$h->quota_gib*1073741824)
+        $alert='本月网卡估算流量达到 90%';
     if($alert!==$h->alert && notifyOps('服务器 #'.$h->id.' '.($alert?:'已恢复')))$m->run('UPDATE bm_host SET alert=? WHERE id=?',[$alert,$h->id]);
 }
 foreach($m->rows("SELECT id,state FROM bm_job WHERE state IN ('failed','rolled_back','rollback_failed','unknown') AND notified=0 LIMIT 10") as $j){
@@ -77,6 +87,10 @@ $checks=[
     '主动探针'=>is_file($dir.'/probe-user') && file_exists($dir.'/probe.sock'),
     '版本同步'=>($sync['checked']??0)>time()-2700 && ($sync['docker']['checked']??0)>time()-2700 && !empty($sync['ok']) && !empty($sync['docker']['ok']),
 ];
+$hour=(int)(time()/3600)*3600;
+$checks['流量上报批次冲突']=!$m->rows('SELECT node_id FROM ops8_reports WHERE hour_at>=? AND conflicts>0 LIMIT 1',[$hour-3600]);
+$checks['管理员验证连续失败']=!$m->rows("SELECT actor FROM (SELECT actor,action,stamp FROM bm_audit ORDER BY id DESC LIMIT 500) recent WHERE action='denied' AND stamp>? GROUP BY actor HAVING COUNT(*)>=5 LIMIT 1",[time()-300]);
+$checks['单小时实扣超过当前套餐']=!$m->rows('SELECT o.user_id FROM ops_hour o JOIN user u ON u.id=o.user_id WHERE o.hour_at>=? AND u.transfer_enable>0 GROUP BY o.user_id,o.hour_at,u.transfer_enable HAVING SUM(o.billed-o.prior_bytes)>u.transfer_enable LIMIT 1',[$hour-3600]);
 $state=json_decode((string)@file_get_contents($dir.'/alerts.json'),true)?:[];
 foreach($checks as $label=>$healthy){
     $was=$state[$label]??0;

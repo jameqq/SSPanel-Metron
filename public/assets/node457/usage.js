@@ -98,11 +98,15 @@
    get('used').textContent='已用 '+fmt(d.used)+' / '+fmt(d.quota);
    const pct=d.quota?Math.round(1000*d.used/d.quota)/10:0;
    get('pct').textContent=pct+'%';home.querySelector('.ub-meter i').style.width=Math.min(100,pct)+'%';
+   get('period').textContent='';
    if(d.period){
     const next=new Date((d.period.next+28800)*1000).toISOString().slice(0,10);
     const left=Math.max(0,Math.ceil((d.period.next-d.asOf)/86400));
     get('next').textContent=d.period.expiresFirst?'重置日 '+next+' · 需先续费':'下次重置 '+next+' · 约 '+left+' 天';
     get('period').textContent='本周期 '+date(d.period.start)+' 起 · 已扣 '+fmt(d.used)+(pct>=100?' · 额度已用完':pct>=90?' · 额度即将用尽':'');
+    if(left>0&&!d.period.expiresFirst&&d.quota>d.used){
+     get('period').textContent+=' · 至重置日每天可用约 '+fmt((d.quota-d.used)/left);
+    }
    }
    if(d.expires>0)home.querySelector('.ub-amount').title='到期前剩余 '+Math.max(0,Math.ceil((d.expires-d.asOf)/3600))+' 小时';
    data=d;get('yesterday').textContent='昨日　'+fmt(d.series[28]);draw();

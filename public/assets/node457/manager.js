@@ -2,8 +2,8 @@
 'use strict';
 const el=id=>document.getElementById('bm-'+id), content=el('content'), dialog=el('dialog');
 const tabs=['运维总览','服务器','实例管理','版本管理','批量升级','备份回滚','实时监控','任务日志','自动升级','流量核查'];
-const labels={probe_ok:'主动验证通过 · 任务',probe_failed:'主动验证失败 · 任务',bind:'新增节点服务器',rename:'修改名称和分组',revoke:'撤销凭证',release:'登记版本',restart:'重启',upgrade:'升级 XrayR',backup:'备份',rollback:'回滚',cancel:'取消剩余任务',schedule:'定时升级',unschedule:'取消计划',pending:'等待中',active:'进行中',ok:'成功',failed:'失败',paused:'已暂停',running:'执行中',unknown:'失联待核实',rollback_failed:'回滚未通过',rolled_back:'已回滚',complete:'已完成',submitted:'已提交',cancelled:'已取消',registered:'注册成功',denied:'验证失败',inventory_changed:'实例变更',schedule_failed:'定时任务失败'};
-Object.assign(labels,{restore_node:'恢复节点设置',resolve:'解除未接单任务',agent_update:'升级 Agent',accepted:'已接单',confirmed_not_accepted:'核实未接单',not_accepted:'已核实未接单',agent_ready:'Agent 已更新',agent_switch:'Agent 切换中',agent_signature:'安装包签名不匹配'});
+const labels={probe_ok:'主动验证通过 · 任务',probe_failed:'主动验证失败 · 任务',bind:'新增节点服务器',rename:'编辑服务器',revoke:'撤销凭证',release:'登记版本',restart:'重启',upgrade:'升级 XrayR',backup:'备份',rollback:'回滚',cancel:'取消剩余任务',schedule:'定时升级',unschedule:'取消计划',pending:'等待中',active:'进行中',ok:'成功',failed:'失败',paused:'已暂停',running:'执行中',unknown:'失联待核实',rollback_failed:'回滚未通过',rolled_back:'已回滚',complete:'已完成',submitted:'已提交',cancelled:'已取消',registered:'注册成功',denied:'验证失败',inventory_changed:'实例变更',schedule_failed:'定时任务失败'};
+Object.assign(labels,{restore_node:'恢复节点设置',resolve:'解除未接单任务',agent_update:'升级 Agent',accepted:'已接单',confirmed_not_accepted:'核实未接单',not_accepted:'已核实未接单',agent_ack:'确认新版通信',agent_rollback:'Agent 已恢复旧版',agent_ready:'Agent 已更新',agent_switch:'Agent 切换中',agent_signature:'安装包签名不匹配'});
 let page=0,hours=2,metric='cpu',sort='',state='',uid='',node='',epoch=0,queued=false;
 let d,tab=0,query='',group='',kind='',watch=0,history=[],busy=false;
 const chosen=new Set();
@@ -55,6 +55,8 @@ function modal(op,id=0,ids=[]){
   const h=d.hosts.find(x=>+x.id===+id);
   field('name','服务器名称').value=h?.name||'';
   const region=field('region','地区或分组（选填）');region.required=false;region.value=h?.region||'';
+  const renew=field('renew_on','续费日期（选填）','date');renew.required=false;renew.value=h?.renew_on||'';
+  const quota=field('quota_gib','月流量提醒（收发合计 GiB，留空关闭）','number');quota.required=false;quota.min=1;quota.max=99999999;quota.value=+h?.quota_gib||'';
   if(op==='bind'){
    field('mode','安装方式','',[['full','新 VPS · Agent + XrayR（Shell）'],['managed','已有后端 · 仅装 Agent，允许管理'],['monitor','已有后端 · 仅装 Agent，只监控']]);
    item(fields,'p','每台 VPS 生成独立绑定码，15 分钟有效。联合安装允许后台升级，XrayR 等你配置后手动启动。已有 Shell 或 Docker 后端请选择仅装 Agent。')
@@ -123,6 +125,15 @@ function card(p,h){
  const c=item(p,'article'),head=item(c,'div',null,'bm-head'),f=info(h);
  item(head,'h3',h.name);item(head,'span',status(h),'status '+(online(h)?'ok':+h.seen?'bad':'idle'));
  item(c,'p',[h.region,f.os,f.arch,f.agent?'Agent '+f.agent:'',+h.writable?'可管理':'仅监控'].filter(Boolean).join(' · '));
+ if(h.renew_on){
+  const days=Math.floor((Date.parse(h.renew_on)-Math.floor((d.time+28800)/86400)*86400000)/86400000);
+  item(c,'p','续费日 '+h.renew_on+' · '+(days<0?'已过期':days===0?'今日到期':'剩余 '+days+' 天'),days<=7?'status bad':'')
+ }
+ if(f.month){
+  const used=f.bytes/1073741824;
+  item(c,'p',f.month+' 收发估算 '+used.toFixed(2)+' GiB'+(+h.quota_gib?' / '+h.quota_gib+' GiB':''),+h.quota_gib&&used>=h.quota_gib*.9?'status bad':'');
+  item(c,'small','自 '+date(f.since)+' 起按网卡计数器差值估算，含其他服务，重启或断报可能缺失，不参与计费')
+ }else if(+h.quota_gib)item(c,'small','月流量提醒需 Agent 1.2.1 上报网卡计数器');
  if(+h.seen){
   const grid=item(c,'div',null,'bm-data');
   for(const [label,n] of [['CPU',f.cpu],['内存',f.mem],['磁盘',f.disk],['实例',d.instances.filter(i=>+i.host===+h.id).length]]){
@@ -133,7 +144,7 @@ function card(p,h){
  }
  const tools=item(c,'div',null,'bm-tools');
  if(!+h.revoked){
-  button(tools,'修改名称',()=>modal('rename',h.id));
+  button(tools,'编辑服务器',()=>modal('rename',h.id));
   const targets=d.instances.filter(i=>+i.host===+h.id&&active(h)&&+i.safe);
   if(+h.seen&&!targets.length&&+h.writable)item(c,'small','请确认配置中的 ApiHost 与绑定网站一致，填写 NodeID 和 ApiKey 后手动启动 XrayR。');
   if(f.link==='ok'&&targets.length){

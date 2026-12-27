@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const version = "1.2.0"
+const version = "1.2.1"
 
 var home = "/var/lib/metron-agent"
 var errSafe = errors.New("safety check failed")
@@ -217,12 +217,18 @@ func (a *agent) cycle() (bool, error) {
 			j.Last.State = "failed"
 			j.Last.Detail = "agent_rollback"
 			if version == j.Task.Release.Version && ownDigest() == j.Task.Release.Digest {
+				// Confirm the return path before publishing a terminal result.
+				if _, e := a.report(result{Job: j.Task.ID, State: "running", Detail: "agent_ack"}); e != nil {
+					return false, e
+				}
+				if e := record("agent-confirmed", j.Task.ID); e != nil {
+					return false, e
+				}
 				j.Last.State = "ok"
 				j.Last.Detail = "agent_ready"
 			}
-			if e := record("journal", j); e != nil {
-				return false, e
-			}
+			// Keep agent_switch on disk until the signed panel acknowledgement.
+			// The previous binary's watchdog also depends on this state.
 		}
 		if j.Last.State == "running" {
 			j.Last.State = "failed"
@@ -236,11 +242,6 @@ func (a *agent) cycle() (bool, error) {
 		}
 		if _, e := a.report(j.Last); e != nil {
 			return false, e
-		}
-		if j.Task.Action == "agent_update" && j.Last.State == "ok" {
-			if e := record("agent-confirmed", j.Task.ID); e != nil {
-				return false, e
-			}
 		}
 		if e := record("last", j.Last.Job); e != nil {
 			return false, e
@@ -295,6 +296,14 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "version" {
 		fmt.Println(version)
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "status" {
+		var j journal
+		if e := readJSON(filepath.Join(home, "journal"), &j); e != nil && !os.IsNotExist(e) {
+			log.Fatal("invalid task journal")
+		}
+		fmt.Printf("version=%s task=%d state=%s detail=%s\n", version, j.Task.ID, j.Last.State, j.Last.Detail)
 		return
 	}
 	syscall.Umask(0077)

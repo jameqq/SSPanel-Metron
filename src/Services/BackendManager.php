@@ -51,7 +51,7 @@ final class BackendManager
         return bin2hex(sodium_crypto_sign_publickey_from_secretkey($this->key));
     }
 
-    private const AGENT_VERSION='1.2.0';
+    private const AGENT_VERSION='1.2.1';
     private function agentPackage($arch)
     {
         $this->check(in_array($arch,['amd64','arm64'],true));
@@ -64,7 +64,7 @@ final class BackendManager
     {
         return [
             'time'=>time(),
-            'hosts'=>$this->rows('SELECT id,name,region,expires,seen,revoked,info,writable FROM bm_host ORDER BY id DESC'),
+            'hosts'=>$this->rows('SELECT h.id,h.name,h.region,h.expires,h.seen,h.revoked,h.info,h.writable,s.renew_on,s.quota_gib FROM bm_host h LEFT JOIN ops9_host s ON s.host=h.id ORDER BY h.id DESC'),
             'instances'=>$this->rows('SELECT i.* FROM bm_instance i JOIN bm_host h ON h.id=i.host AND h.seen=i.seen WHERE h.revoked=0'),
             'releases'=>in_array($tab,[0,1,2,3,4,7,8],true)?$this->rows('SELECT '.($tab===3?'*':'id,kind,arch,version,channel,digest').' FROM bm_release ORDER BY id DESC'):[],
             'changes'=>$tab===7?$this->rows('SELECT * FROM ops8_changes ORDER BY id DESC LIMIT 40'):[],
@@ -91,11 +91,18 @@ final class BackendManager
                     if($op==='rename'){
                         $this->check($this->one('SELECT id FROM bm_host WHERE id=? AND revoked=0 FOR UPDATE',[$id]),'服务器已撤销或不存在');
                         $this->run('UPDATE bm_host SET name=?,region=? WHERE id=?',[$name,$region,$id]);
-                        break;
+                    }else{
+                        $code=bin2hex(random_bytes(24));
+                        $id=$this->add('host',compact('name','region')+['token'=>hash('sha256',$code),'expires'=>time()+900]);
+                        $out['code']=$id.'.'.$code.'.'.bin2hex(sodium_crypto_sign_publickey_from_secretkey($this->key));
                     }
-                    $code=bin2hex(random_bytes(24));
-                    $id=$this->add('host',compact('name','region')+['token'=>hash('sha256',$code),'expires'=>time()+900]);
-                    $out['code']=$id.'.'.$code.'.'.bin2hex(sodium_crypto_sign_publickey_from_secretkey($this->key));
+                    if(array_key_exists('renew_on',$p)||array_key_exists('quota_gib',$p)){
+                        $renew=trim($p['renew_on']??'');
+                        $quota=trim($p['quota_gib']??'');
+                        $this->check($renew===''||(preg_match('/^(20\d\d)-(\d\d)-(\d\d)$/D',$renew,$parts)&&checkdate($parts[2],$parts[3],$parts[1])),'续费日期无效');
+                        $this->check($quota===''||preg_match('/^[0-9]{1,8}$/D',$quota),'请填写整数 GiB');
+                        $this->run('INSERT INTO ops9_host(host,renew_on,quota_gib) VALUES(?,?,?) ON DUPLICATE KEY UPDATE renew_on=VALUES(renew_on),quota_gib=VALUES(quota_gib)',[$id,$renew?:null,(int)$quota]);
+                    }
                     break;
                 case 'revoke':
                     $this->check($this->run('UPDATE bm_host SET revoked=1,token=NULL WHERE id=? AND revoked=0',[$id]));
@@ -261,6 +268,19 @@ final class BackendManager
             $info=[];
             foreach(['cpu','mem','disk','rx','tx','uptime'] as $field)$info[$field]=max(0,(int)($a[$field]??0));
             foreach(['arch','agent','os'] as $field)$info[$field]=substr(preg_replace('/[^a-zA-Z0-9 ._+-]/','',$a[$field]??''),0,48);
+            if(isset($a['rx_total'],$a['tx_total'])){
+                $old=json_decode($h->info??'',true)?:[];
+                $info['month']=date('Y-m',$now);
+                $same=($old['month']??'')===$info['month'];
+                $info['since']=$same?$old['since']:$now;
+                $info['bytes']=$same?$old['bytes']:0;
+                foreach(['rx_total','tx_total'] as $key){
+                    $info[$key]=max(0,(int)$a[$key]);
+                    if($same && $info['uptime']>=$old['uptime']){
+                        $info['bytes']+=max(0,$info[$key]-$old[$key]);
+                    }
+                }
+            }
             $info['link']='legacy';
             if(isset($p['panel_fp']) || version_compare($info['agent'],'1.2.0','>=')){
                 $fp=hash('sha256',hex2bin($this->panelKey()));

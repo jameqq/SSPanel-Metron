@@ -98,6 +98,14 @@ $v['panel_fp']=hash('sha256',hex2bin($pin));
 $v['confirmed']=$seq;
 callTest($v);
 ok(json_decode($m->dashboard()['hosts'][0]->info)->link==='ok','signed round trip');
+$m->command(1,['op'=>'rename','id'=>$id,'name'=>'demo','renew_on'=>'2028-02-29','quota_gib'=>'50']);
+ok($m->dashboard()['hosts'][0]->quota_gib==50,'quota and leap date');
+deny(function()use($m,$id){$m->command(1,['op'=>'rename','id'=>$id,'name'=>'demo','renew_on'=>'2027-02-29']);},'invalid renewal date');
+foreach([[100,200,0],[110,215,25],[0,0,25]] as $step){
+    $v['info']['rx_total']=$step[0];$v['info']['tx_total']=$step[1];$v['confirmed']=$seq;
+    callTest($v);
+    ok(json_decode($m->dashboard()['hosts'][0]->info)->bytes===$step[2],'counter delta '.$step[0]);
+}
 $m->command(1,['op'=>'revoke','id'=>$id]);
 deny(function()use($beat){callTest($beat);},'revocation');
 $other=$m->command(1,['op'=>'bind','name'=>'demo2','region'=>'test']);
