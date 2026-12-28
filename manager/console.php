@@ -87,6 +87,17 @@ $checks['流量上报批次冲突']=!$m->rows('SELECT node_id FROM ops8_reports 
 $checks['管理员验证连续失败']=!$m->rows("SELECT actor FROM (SELECT actor,action,stamp FROM bm_audit ORDER BY id DESC LIMIT 500) recent WHERE action='denied' AND stamp>? GROUP BY actor HAVING COUNT(*)>=5 LIMIT 1",[time()-300]);
 $spikes=$m->rows('SELECT o.user_id FROM ops_hour o JOIN user u ON u.id=o.user_id WHERE o.hour_at>=? AND u.transfer_enable>0 GROUP BY o.user_id,o.hour_at,u.transfer_enable HAVING SUM(o.billed-o.prior_bytes)>u.transfer_enable ORDER BY o.hour_at DESC,o.user_id LIMIT 5',[$hour-3600]);
 $checks['单小时实扣超过当前套餐']=!$spikes;
+foreach($m->naiveStatus() as $id=>$row){
+    $p=$row['probe']??null;
+    if(!$p)continue;
+    foreach($p['lines'] as $proto=>$ok){
+        $label='Naive #'.$id.' '.strtoupper($proto);
+        $file=$dir.'/naive-alert-'.$id.'-'.$proto;
+        $was=is_file($file);
+        if(!$ok && !$was && $p['at']>time()-900 && notifyOps($label.' 代理验证失败'))touch($file);
+        if($ok && $was && $p['at']>=filemtime($file) && notifyOps($label.' 已通过复测'))unlink($file);
+    }
+}
 $state=json_decode((string)@file_get_contents($dir.'/alerts.json'),true)?:[];
 foreach($checks as $label=>$healthy){
     $was=$state[$label]??0;

@@ -10,5 +10,5 @@
     </div>
 </main>
 <link rel="stylesheet" href="/assets/node457/manager.css?v=ops120">
-<script defer src="/assets/node457/manager.js?v=ops122"></script>
+<script defer src="/assets/node457/manager.js?v=naive2"></script>
 {include file='admin/footer.tpl'}

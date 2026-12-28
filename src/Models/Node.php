@@ -517,10 +517,16 @@ class Node extends Model
 
     public function getNaiveItem(User $user, bool $emoji = false): array
     {
+        return $this->getNaiveItems($user, $emoji)[0];
+    }
+
+    public function getNaiveItems(User $user, bool $emoji = false): array
+    {
         $parts = explode(';', $this->server, 2);
         $opt = URL::parse_args($parts[1] ?? '');
         $uuid = $user->getUuid();
-        return [
+        $mode = $opt['transport'] ?? 'h2';
+        $item = [
             'type' => 'naive',
             'remark' => ($emoji ? Tools::addEmoji($this->name) : $this->name),
             'address' => $opt['relayserver'] ?? $parts[0],
@@ -528,8 +534,17 @@ class Node extends Model
             'sni' => $opt['sni'] ?? $parts[0],
             'username' => substr(hash_hmac('sha256', 'metron/naive/name', $uuid), 0, 24),
             'passwd' => hash_hmac('sha256', 'metron/naive/password', $uuid),
-            'tls' => 'tls', 'alpn' => ['h2'], 'insecure' => false,
+            'tls' => 'tls', 'insecure' => false,
         ];
+        $items = [];
+        foreach ($mode === 'dual' ? ['h2', 'h3'] : [$mode] as $transport) {
+            $line = $item;
+            if ($mode === 'dual') $line['remark'] .= '-' . strtoupper($transport);
+            $line['alpn'] = [$transport];
+            $line['protocol'] = $transport === 'h3' ? 'quic' : 'https';
+            $items[] = $line;
+        }
+        return $items;
     }
 
     public function getAnyTlsItem(User $user, bool $emoji = false): array

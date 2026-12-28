@@ -1,4 +1,4 @@
-// Probe one fixed HTTPS target through each Naive HTTP/2 CONNECT tunnel.
+// Probe one fixed HTTPS target through each Naive HTTP/2 or HTTP/3 CONNECT tunnel.
 package main
 
 import (
@@ -15,11 +15,13 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/sagernet/quic-go/http3"
 )
 
 type proxy struct {
-	Server, SNI, Username, Password string
-	Port                            uint16
+	Server, SNI, Username, Password, Protocol string
+	Port                                      uint16
 }
 
 // Naive frames the first eight writes in each direction.
@@ -62,8 +64,22 @@ func check(p proxy, host string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2800*time.Millisecond)
 	defer cancel()
-	tr := &http.Transport{ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{ServerName: p.SNI, MinVersion: tls.VersionTLS12}}
-	defer tr.CloseIdleConnections()
+	cfg := &tls.Config{ServerName: p.SNI, MinVersion: tls.VersionTLS12}
+	var tr http.RoundTripper
+	want := 2
+	switch p.Protocol {
+	case "quic":
+		h3 := &http3.Transport{TLSClientConfig: cfg}
+		defer h3.Close()
+		tr = h3
+		want = 3
+	case "", "https":
+		h2 := &http.Transport{ForceAttemptHTTP2: true, TLSClientConfig: cfg}
+		defer h2.CloseIdleConnections()
+		tr = h2
+	default:
+		return false
+	}
 	rd, wr := io.Pipe()
 	defer wr.Close()
 	req := &http.Request{Method: "CONNECT", URL: &url.URL{Scheme: "https", Host: net.JoinHostPort(p.Server, strconv.Itoa(int(p.Port)))}, Host: host + ":443", Header: make(http.Header), Body: rd, ContentLength: -1}
@@ -74,7 +90,7 @@ func check(p proxy, host string) bool {
 		return false
 	}
 	defer response.Body.Close()
-	if response.ProtoMajor != 2 || response.StatusCode != 200 || response.Header.Get("Padding") == "" {
+	if response.ProtoMajor != want || response.StatusCode != 200 || response.Header.Get("Padding") == "" {
 		return false
 	}
 	a, b := net.Pipe()
@@ -97,16 +113,27 @@ func check(p proxy, host string) bool {
 }
 func main() {
 	var list []proxy
-	if json.NewDecoder(io.LimitReader(os.Stdin, 1<<20)).Decode(&list) != nil || len(list) == 0 || len(list) > 32 {
+	if json.NewDecoder(io.LimitReader(os.Stdin, 1<<20)).Decode(&list) != nil || len(list) == 0 || len(list) > 64 {
 		os.Exit(1)
 	}
-	done := make(chan bool, len(list))
-	for _, p := range list {
-		go func(p proxy) { done <- (check(p, "cp.cloudflare.com") || check(p, "www.gstatic.com")) }(p)
+	done := make(chan int, len(list))
+	for i, p := range list {
+		go func() {
+			if check(p, "cp.cloudflare.com") || check(p, "www.gstatic.com") {
+				done <- -1
+			} else {
+				done <- i
+			}
+		}()
 	}
+	failed := false
 	for range list {
-		if !<-done {
-			os.Exit(1)
+		if i := <-done; i >= 0 {
+			failed = true
+			println(i)
 		}
+	}
+	if failed {
+		os.Exit(1)
 	}
 }

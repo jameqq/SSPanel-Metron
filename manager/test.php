@@ -9,8 +9,8 @@ $db->setReconnector(function(){throw new RuntimeException('reconnect disabled');
 foreach(explode(';',file_get_contents(__DIR__.'/schema.sql').file_get_contents(__DIR__.'/ops8.sql')) as $sql){
     if(trim($sql)!=='')$db->statement(str_replace('CREATE TABLE IF NOT EXISTS','CREATE TEMPORARY TABLE',$sql));
 }
-$db->statement('CREATE TEMPORARY TABLE ss_node (id int primary key,parent_node_id int,node_heartbeat int)');
-$db->statement('INSERT INTO ss_node VALUES (41,0,0),(42,0,0),(43,0,0)');
+$db->statement('CREATE TEMPORARY TABLE ss_node (id int primary key,parent_node_id int,node_heartbeat int,sort int default 0,type int default 1)');
+$db->statement('INSERT INTO ss_node (id,parent_node_id,node_heartbeat) VALUES (41,0,0),(42,0,0),(43,0,0)');
 $db->statement('CREATE TEMPORARY TABLE user_traffic_log (node_id int,u int,d int,log_time int,received_at int,sample_start int,batch_ref binary(16),user_id int DEFAULT 1)');
 $server=sodium_crypto_sign_keypair();
 $m=new App\Services\BackendManager($db,sodium_crypto_sign_secretkey($server));
@@ -91,6 +91,9 @@ $p=$probe('preflight');
 ok($p['healthy']&&!$p['connected'],'one way and late batches rejected');
 $m->run('INSERT INTO user_traffic_log (node_id,u,d,log_time,received_at,sample_start,batch_ref) VALUES (42,1,1,?,?,?,1)',[$now,$now,$now-10]);
 ok($probe('preflight')['connected'],'every node has fresh traffic');
+$m->run('UPDATE ss_node SET sort=19 WHERE id=41');
+ok(!$probe('preflight')['connected'],'Naive requires an active probe even with recent traffic');
+$m->run('UPDATE ss_node SET sort=0 WHERE id=41');
 $t=$probe('probe_start')['checked'];
 ok($t>=$now&&!$probe('verify',$t)['connected'],'pre-switch traffic rejected');
 sleep(1);

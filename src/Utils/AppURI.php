@@ -117,7 +117,7 @@ class AppURI
 
     public static function getNaiveURI(array $item)
     {
-        $url = 'naive+https://' . $item['username'] . ':' . $item['passwd'] . '@'
+        $url = 'naive+' . $item['protocol'] . '://' . $item['username'] . ':' . $item['passwd'] . '@'
             . self::uriHost($item['address']) . ':' . $item['port'];
         if ($item['address'] !== $item['sni']) $url .= '?sni=' . rawurlencode($item['sni']);
         return $url . '#' . rawurlencode($item['remark']);
@@ -593,7 +593,7 @@ class AppURI
     {
         if (($item['type'] ?? '') === 'naive') {
             return ['name'=>$item['remark'], 'type'=>'naive', 'server'=>$item['address'],
-                'port'=>$item['port'], 'protocol'=>'https', 'sni'=>$item['sni'],
+                'port'=>$item['port'], 'protocol'=>$item['protocol'], 'sni'=>$item['sni'],
                 'username'=>$item['username'], 'password'=>$item['passwd']];
         }
         $item = self::normalizeItem($item);
@@ -1116,6 +1116,7 @@ class AppURI
     {
         if (($item['type'] ?? '') === 'naive') {
             return ['tag'=>$item['remark'], 'type'=>'naive', 'server'=>$item['address'],
+                'quic'=>$item['protocol']==='quic',
                 'server_port'=>$item['port'], 'username'=>$item['username'], 'password'=>$item['passwd'],
                 'tls'=>['enabled'=>true,'server_name'=>$item['sni']]];
         }

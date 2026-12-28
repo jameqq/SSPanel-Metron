@@ -60,10 +60,23 @@ final class BackendManager
         return ['kind'=>'agent','arch'=>$arch,'version'=>self::AGENT_VERSION,'digest'=>hash_file('sha256',$path)];
     }
 
+    public function naiveStatus()
+    {
+        $data=[];
+        foreach($this->rows('SELECT id FROM ss_node WHERE sort=19 AND type=1 AND parent_node_id=0') as $node){
+            foreach(['probe','stats'] as $kind){
+                $path=__DIR__.'/../../storage/manager/naive/'.$kind.'-'.(int)$node->id.'.json';
+                if(is_readable($path))$data[$node->id][$kind]=json_decode(file_get_contents($path),true);
+            }
+        }
+        return $data;
+    }
+
     public function dashboard($tab=7,$page=0,$light=false)
     {
         return [
             'time'=>time(),
+            'naive'=>$tab===2?$this->naiveStatus():[],
             'hosts'=>$this->rows('SELECT h.id,h.name,h.region,h.expires,h.seen,h.revoked,h.info,h.writable,s.renew_on,s.quota_gib,x.provider,x.labels,x.memo,x.cost,x.currency,x.maint_until FROM bm_host h LEFT JOIN ops9_host s ON s.host=h.id LEFT JOIN ops10_host x ON x.host=h.id ORDER BY h.id DESC'),
             'removed'=>$tab===2?$this->rows('SELECT i.id,i.host,i.ref,i.nodes,r.removed_at FROM bm_removed r JOIN bm_instance i ON i.id=r.instance_id JOIN bm_host h ON h.id=i.host WHERE h.revoked=0 ORDER BY r.removed_at DESC'):[],
             'instances'=>$this->rows('SELECT i.* FROM bm_instance i JOIN bm_host h ON h.id=i.host AND h.seen=i.seen LEFT JOIN bm_removed r ON r.instance_id=i.id WHERE h.revoked=0 AND r.instance_id IS NULL'),
@@ -288,7 +301,10 @@ final class BackendManager
                                     AND node_id IN ($ids) AND u>0 AND d>0 AND user_id<>?
                                     AND ((sample_start IS NULL AND batch_ref IS NULL AND received_at=log_time)
                                         OR (sample_start>=? AND sample_start<log_time))",[$since,$now,$since,$now,$this->probeUser,$since]);
-                                $idle=array_values(array_diff($nodes,array_column($flow,'node_id')));
+                                // Aggregate traffic cannot prove that each Naive transport works.
+                                $naive=$this->rows("SELECT id FROM ss_node WHERE id IN ($ids) AND sort=19");
+                                $idle=array_values(array_unique(array_merge(array_diff($nodes,array_column($flow,'node_id')),array_column($naive,'id')),SORT_NUMERIC));
+                                $idle=array_map('intval',$idle);
                                 $out['connected']=!$idle;
                                 if($idle && $this->probeUser && $state==='running'){
                                     $out['_probe']=[(int)$job->id,$idle];

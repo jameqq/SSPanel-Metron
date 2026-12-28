@@ -31,6 +31,16 @@ class NodeController extends BaseController
             ];
             return $this->echoJson($response, $res);
         }
+        // Process totals are for diagnostics only. Billing uses user traffic reports.
+        $metrics = $request->getParam('naive');
+        if (is_array($metrics) && is_int($metrics['h2'] ?? null) && is_int($metrics['h3'] ?? null)
+            && is_int($metrics['expires'] ?? null) && min($metrics['h2'], $metrics['h3'], $metrics['expires']) >= 0
+            && Node::where('id', $node_id)->where('sort', 19)->exists()) {
+            $path = __DIR__ . '/../../../storage/manager/naive/stats-' . (int) $node_id . '.json';
+            $tmp = $path . '.' . getmypid();
+            $data = ['at'=>time(), 'h2'=>$metrics['h2'], 'h3'=>$metrics['h3'], 'expires'=>$metrics['expires']];
+            if (@file_put_contents($tmp, json_encode($data)) !== false) @rename($tmp, $path);
+        }
         $res = [
             'ret' => 1,
             'data' => 'ok',

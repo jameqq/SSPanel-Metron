@@ -133,7 +133,8 @@ class NodeController extends AdminController
             $opts = array_merge($opts,\App\Utils\URL::parse_args($part));
         }
         if ($node->sort===19) {
-            if (count($parts)>2 || array_diff(array_keys($opts), ['sni','port','relayserver','outside_port'])) return 'NaiveProxy 使用 HTTPS / HTTP2，请检查参数';
+            if (count($parts)>2 || array_diff(array_keys($opts), ['sni','port','relayserver','outside_port','transport'])) return '请检查 NaiveProxy 参数';
+            if (!in_array($opts['transport'] ?? 'h2', ['h2','h3','dual'], true)) return '传输模式应为 h2、h3 或 dual';
             $validHost = static function($host) {
                 return filter_var($host,FILTER_VALIDATE_IP) || filter_var($host,FILTER_VALIDATE_DOMAIN,FILTER_FLAG_HOSTNAME);
             };
@@ -173,10 +174,14 @@ class NodeController extends AdminController
         $user->passwd = 'DEMO';
         $item = $n->{$methods[$n->sort]}($user);
         if ($n->sort===19) {
-            return $response->withHeader('Cache-Control','private, no-store')->withJson(['ret'=>1,'preview'=>[
-                'NaiveProxy'=>\App\Utils\AppURI::getNaiveURI($item),
-                'Mihomo'=>\App\Utils\AppURI::getClashMetaURI($item),
-                'sing-box'=>\App\Utils\AppURI::getSingBoxURI($item)]]);
+            $preview=[];
+            foreach ($n->getNaiveItems($user) as $line) {
+                $preview[strtoupper($line['alpn'][0])]=[
+                    'NaiveProxy'=>\App\Utils\AppURI::getNaiveURI($line),
+                    'Mihomo'=>\App\Utils\AppURI::getClashMetaURI($line),
+                    'sing-box'=>\App\Utils\AppURI::getSingBoxURI($line)];
+            }
+            return $response->withHeader('Cache-Control','private, no-store')->withJson(['ret'=>1,'preview'=>$preview]);
         }
         $uri = \App\Utils\AppURI::getV2RayNURI($item);
         $meta = \App\Utils\AppURI::getClashMetaURI($item);

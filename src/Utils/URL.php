@@ -324,10 +324,13 @@ class URL
                     19 => 'getNaiveItem',
                 ];
                 $class = $node_class[$node->sort];
-                $item = in_array((int) $node->sort, [16, 17, 18, 19], true)
-                    ? $node->$class($user, $emoji)
-                    : $node->$class($user, 0, 0, 0, $emoji);
-                if ($item != null) {
+                $items = (int) $node->sort === 19 ? $node->getNaiveItems($user, $emoji) : [
+                    in_array((int) $node->sort, [16, 17, 18], true)
+                        ? $node->$class($user, $emoji)
+                        : $node->$class($user, 0, 0, 0, $emoji)
+                ];
+                foreach ($items as $item) {
+                    if (!$item) continue;
                     if (!empty($Rule['_subscription_sort'])) {
                         $item['_node_sort'] = (int) $node->node_sort;
                         $item['_node_name'] = $node->name;

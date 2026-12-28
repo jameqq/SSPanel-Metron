@@ -577,8 +577,9 @@ class MetronController extends BaseController
                 ];
                 break;
             case '19':
-                $info = $node->getNaiveItem($user);
-                $res = ['ret'=>1,'sort'=>19,'info'=>$info,'url'=>\App\Utils\AppURI::getNaiveURI($info)];
+                $items = $node->getNaiveItems($user);
+                $info = $items[0];
+                $res = ['ret'=>1,'sort'=>19,'info'=>$info,'lines'=>array_map([\App\Utils\AppURI::class,'getNaiveURI'],$items),'url'=>\App\Utils\AppURI::getNaiveURI($info)];
                 break;
             case '18':
                 $info = $node->getAnyTlsItem($user);

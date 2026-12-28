@@ -92,12 +92,17 @@ function checkNodes($ids)
         if(!$n||$n->type!=1||$n->parent_node_id||$n->node_class>$user->class||($n->node_group && $n->node_group!=$user->node_group))return false;
         $method=$methods[$n->sort]??null;
         if(!$method||!($item=$n->$method($user)))return false;
+        if((int)$n->sort===19){
+            foreach($n->getNaiveItems($user) as $line){
+                $naive[]=['node'=>(int)$id]+App\Utils\AppURI::getClashMetaURI($line);
+            }
+            continue;
+        }
         $p=App\Utils\AppURI::getClashMetaURI($item);
         if(!$p||!empty($p['skip-cert-verify']))return false;
         $p['name']='node-'.(int)$id;
         $net=$p['network']??'';
-        if($p['type']==='naive')$naive[]=$p;
-        elseif($net==='xhttp'||($net==='tcp' && isset($p['reality-opts']))){
+        if($net==='xhttp'||($net==='tcp' && isset($p['reality-opts']))){
             if($p['type']!=='vless'||!empty($item['extra'])||!empty($item['ech']))return false;
             $xray[]=xrayConfig($p);
         }else $meta[]=$p;
@@ -110,12 +115,27 @@ function checkWithCore($configs,$meta,$isNaive=false,$xray=[])
 {
     if(!$configs)return checkMeta($meta);
     $json=json_encode($configs,JSON_THROW_ON_ERROR);
-    $proc=proc_open([$isNaive?'/opt/metron-probe/naive':'/opt/metron-probe/xhttp'],[['pipe','r'],['file','/dev/null','w'],['file','/dev/null','w']],$pipes,null,[]);
+    $proc=proc_open([$isNaive?'/opt/metron-probe/naive':'/opt/metron-probe/xhttp'],[['pipe','r'],['file','/dev/null','w'],$isNaive?['pipe','w']:['file','/dev/null','w']],$pipes,null,[]);
     if(!$proc)return false;
     $written=fwrite($pipes[0],$json);
     fclose($pipes[0]);
     $other=$xray?checkWithCore($xray,$meta):(!$meta||checkMeta($meta));
-    return proc_close($proc)===0 && $written===strlen($json) && $other;
+    if(!$isNaive)return proc_close($proc)===0 && $written===strlen($json) && $other;
+    $errors=trim(stream_get_contents($pipes[2],4096));
+    fclose($pipes[2]);
+    $status=proc_close($proc);
+    if($written!==strlen($json) || ($status!==0 && ($status!==1 || !preg_match('/^\d+(?:\n\d+)*$/D',$errors))))return false;
+    $failed=$errors===''?[]:array_map('intval',explode("\n",$errors));
+    $results=[];
+    foreach($configs as $i=>$row){
+        $results[$row['node']][$row['protocol']==='quic'?'h3':'h2']=!in_array($i,$failed,true);
+    }
+    foreach($results as $id=>$lines){
+        $path='storage/manager/naive/probe-'.$id.'.json';
+        $tmp=$path.'.'.getmypid();
+        if(file_put_contents($tmp,json_encode(['at'=>time(),'lines'=>$lines]))!==false)rename($tmp,$path);
+    }
+    return $status===0 && !$failed && $other;
 }
 
 function requestedNodes()

@@ -627,7 +627,7 @@
             $('#nodeinfo-modern-modal').modal('show');
             modernNodeRequest = $.getJSON('/user/nodeinfo/' + id).done(function (data) {
                 if (data.ret !== 1 || !data.info || ![11, 12, 14, 15, 16, 17, 18, 19].includes(data.sort)
-                    || typeof data.url !== 'string' || !/^(vmess|trojan|vless|hysteria2|tuic|anytls|naive\+https):\/\//.test(data.url)) {
+                    || typeof data.url !== 'string' || !/^(vmess|trojan|vless|hysteria2|tuic|anytls|naive\+(?:https|quic)):\/\//.test(data.url)) {
                     status.text(data.msg || '暂时无法获取节点配置，请刷新后重试。');
                     return;
                 }
@@ -673,17 +673,31 @@
                     if (data.sort === 15) field('VLESS Encryption', info.encryption || 'none');
                 } else {
                     if (data.sort === 19) {
-                        field('传输协议', 'HTTPS / HTTP2');
+                        var lines = data.lines || [data.url];
+                        field('传输协议', lines.length === 2 ? 'HTTP/2 + HTTP/3' : (info.protocol === 'quic' ? 'QUIC / HTTP/3' : 'HTTPS / HTTP/2'));
+                        if (lines.length === 2) {
+                            var choice = $('<select aria-label="分享线路"><option>HTTPS / HTTP/2</option><option>QUIC / HTTP/3</option></select>');
+                            choice.on('change', function () {
+                                var url = lines[this.selectedIndex];
+                                $('#nf-qr').empty();
+                                $('#nodeinfo-modern-title').text(info.remark.replace(/-H2$/, this.selectedIndex ? '-H3' : '-H2'));
+                                $('#nodeinfo-modern-url').val(url);
+                                $('#nodeinfo-modern-copy').attr('data-clipboard-text',url);
+                            }).appendTo('#nodeinfo-modern-fields');
+                        }
                         field('用户名', info.username);
                         if (info.address === info.sni) {
-                            var config = {listen:'socks://127.0.0.1:1080',proxy:data.url.split('#')[0].replace('naive+','')};
-                            $('<a>').text('下载官方客户端 config.json').attr({download:'config.json',href:'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(config,null,2))}).appendTo('#nodeinfo-modern-fields');
+                            lines.forEach(function(url){
+                                var config = {listen:'socks://127.0.0.1:1080',proxy:url.split('#')[0].replace('naive+','')};
+                                var label = config.proxy.indexOf('quic://')===0?'HTTP/3':'HTTP/2';
+                                $('<a>').css('display','block').text('下载官方客户端 '+label+' config.json').attr({download:'config.json',href:'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(config,null,2))}).appendTo('#nodeinfo-modern-fields');
+                            });
                         } else field('导入方式','入口与证书域名不同，请使用支持 SNI 的专用订阅');
                     }
                     field('认证密码', info.passwd);
                     field('TLS', 'TLS');
                     field('SNI', info.sni);
-                    field('ALPN', Array.isArray(info.alpn) ? info.alpn.join(', ') : info.alpn);
+                    field('ALPN', data.sort===19 && lines.length===2 ? 'h2, h3' : (Array.isArray(info.alpn) ? info.alpn.join(', ') : info.alpn));
                     field('证书校验', info.insecure ? '关闭（跳过验证）' : '开启');
                 }
                 if (data.sort === 17) {

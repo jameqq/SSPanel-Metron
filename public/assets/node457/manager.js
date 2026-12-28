@@ -226,6 +226,16 @@ function instances(){
    item(head,'span',!online(h)?'失联':good?'运行中':'已停止','status '+(good?'ok':'bad'));
    item(c,'p',i.ref+' · '+(i.version||'未知版本')+' · '+info(h).arch);
    item(c,'p',JSON.parse(i.nodes).map(n=>'#'+n).join('  ')||'无匹配的主节点');
+   if(tab===2)for(const id of JSON.parse(i.nodes)){
+    const row=d.naive?.[id];if(!row)continue;
+    const s=row.stats,p=row.probe;
+    if(s){
+     const size=v=>v<1024?v+' B':v<1048576?(v/1024).toFixed(1)+' KiB':(v/1048576).toFixed(2)+' MiB';
+     item(c,'p','#'+id+' · 进程累计 H2 '+size(s.h2)+' / H3 '+size(s.h3)+' · 上报 '+date(s.at));
+     item(c,'p','证书到期 '+date(s.expires));
+    }
+    if(p)item(c,'p','最近实测 '+date(p.at)+' · '+Object.entries(p.lines).map(([k,ok])=>k.toUpperCase()+(ok?' 通过':' 失败')).join(' / '));
+   }
    if(!+i.safe)item(c,'small','当前实例仅可查看，请检查配置路径、节点归属与持久化挂载');
    if(tab===2&&active(h)&&+i.safe){
     const bar=item(c,'div',null,'bm-tools');

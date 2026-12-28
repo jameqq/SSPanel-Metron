@@ -89,6 +89,7 @@
   <button hidden type="button" id="ub-more" aria-controls="ub-subs" aria-expanded="false">更多客户端</button>
   <details class="mt-3">
     <summary>如何使用 NaiveProxy</summary>
+    <p>双协议节点有两条线路，共用流量额度。H2 使用 TCP，H3 使用 QUIC（UDP）。网络不支持 UDP 时请选择 H2。官方客户端请按所选线路下载对应配置。</p>
     <p>请确认客户端内核支持 Naive 出站（sing-box 1.13+ 需含 Naive 组件，Mihomo 建议使用 v1.19.36 或更新的兼容版本），在上方 NaiveProxy 菜单复制对应链接，在客户端添加远程订阅并更新。若套餐没有此类节点，请继续使用原订阅。“仅 Naive”只包含该协议，“混合”同时保留其他兼容节点。</p>
     <p>使用 <a href="https://github.com/klzgrad/naiveproxy/releases" target="_blank" rel="noopener noreferrer">官方桌面客户端</a> 时，打开节点详情，下载 config.json 到程序目录，启动 naive 后将应用的 SOCKS5 代理设为 127.0.0.1:1080。入口与证书域名不同时请使用专用订阅。</p>
     <p>请勿分享订阅链接或配置。重置订阅后需重新导入。</p>
