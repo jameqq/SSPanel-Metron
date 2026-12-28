@@ -256,8 +256,12 @@ class PanelOps
             $late_bytes+=(int)$row->late;
         }
         $last=$db->table('ops_reset')->where('user_id',$user->id)->orderBy('period','desc')->first();
+        $month=array_sum(array_slice($series,-(int)date('j')));
+        if(date('j')==='31'){
+            $month+=(int)$db->table('ops_hour')->where('user_id',$user->id)->where('hour_at','>=',$first-86400)->where('hour_at','<',$first)->sum('billed');
+        }
         $sync=$db->select('SELECT COUNT(*) total, SUM(confirmed>0) done, MAX(changed) changed, SUM(o.revision<>\'\' AND o.polled>UNIX_TIMESTAMP()-300) capable FROM ops_target t LEFT JOIN ops_node o ON t.node_id=o.node_id WHERE t.user_id=? AND changed>?',[$user->id,time()-86400])[0];
-        return ['expires'=>(int)strtotime($user->class && $user->class_expire<$user->expire_in?$user->class_expire:$user->expire_in),'raw'=>$raw,'up'=>$up,'billUp'=>$billUp,'period'=>$period,'asOf'=>time(),'used'=>(int)($user->u+$user->d),'quota'=>(int)$user->transfer_enable,'today'=>(int)($user->u+$user->d-$user->last_day_t),'series'=>$series,'first'=>$first,'late'=>$late_bytes,'month'=>array_sum(array_slice($series,-(int)date('j'))),
+        return ['expires'=>(int)strtotime($user->class && $user->class_expire<$user->expire_in?$user->class_expire:$user->expire_in),'raw'=>$raw,'up'=>$up,'billUp'=>$billUp,'period'=>$period,'asOf'=>time(),'used'=>(int)($user->u+$user->d),'quota'=>(int)$user->transfer_enable,'today'=>(int)($user->u+$user->d-$user->last_day_t),'series'=>$series,'first'=>$first,'late'=>$late_bytes,'month'=>$month,
             'since'=>$since,'last'=>$last,'sync'=>$sync];
     }
 }

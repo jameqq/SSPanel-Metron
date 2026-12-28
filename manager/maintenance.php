@@ -42,7 +42,7 @@ foreach(['amd64','arm64'] as $arch){
     $path=getcwd().'/public/manager/linux-'.$arch;
     verifyOps($arch,is_file($path)&&is_file($path.'.sig')&&filesize($path.'.sig')===64&&sodium_crypto_sign_verify_detached(file_get_contents($path.'.sig'),file_get_contents($path),hex2bin($m->panelKey())));
 }
-foreach(['ops8_days','ops8_changes','ops8_reports','ops9_host'] as $table)verifyOps($table,$db->getSchemaBuilder()->hasTable($table));
+foreach(['ops8_days','ops8_changes','ops8_reports','ops9_host','ops10_host','ops10_step'] as $table)verifyOps($table,$db->getSchemaBuilder()->hasTable($table));
 verifyOps('probe',$m->dashboard(0)['probe']);
 verifyOps('backup',trim((string)@file_get_contents('/var/lib/sspanel-ops8/result'))==='ok' && filemtime('/var/lib/sspanel-ops8/result')>time()-93600);
 verifyOps('archive',@filemtime($dir.'daily.ok')>time()-7200);

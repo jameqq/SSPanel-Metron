@@ -3,7 +3,7 @@
 const el=id=>document.getElementById('bm-'+id), content=el('content'), dialog=el('dialog');
 const tabs=['运维总览','服务器','实例管理','版本管理','批量升级','备份回滚','实时监控','任务日志','自动升级','流量核查'];
 const labels={probe_ok:'主动验证通过 · 任务',probe_failed:'主动验证失败 · 任务',bind:'新增节点服务器',rename:'编辑服务器',revoke:'撤销凭证',release:'登记版本',restart:'重启',upgrade:'升级 XrayR',backup:'备份',rollback:'回滚',cancel:'取消剩余任务',schedule:'定时升级',unschedule:'取消计划',pending:'等待中',active:'进行中',ok:'成功',failed:'失败',paused:'已暂停',running:'执行中',unknown:'失联待核实',rollback_failed:'回滚未通过',rolled_back:'已回滚',complete:'已完成',submitted:'已提交',cancelled:'已取消',registered:'注册成功',denied:'验证失败',inventory_changed:'实例变更',schedule_failed:'定时任务失败'};
-Object.assign(labels,{restore_node:'恢复节点设置',resolve:'解除未接单任务',agent_update:'升级 Agent',accepted:'已接单',confirmed_not_accepted:'核实未接单',not_accepted:'已核实未接单',agent_ack:'确认新版通信',agent_rollback:'Agent 已恢复旧版',agent_ready:'Agent 已更新',agent_switch:'Agent 切换中',agent_signature:'安装包签名不匹配'});
+Object.assign(labels,{remove_instance:'移除实例',restore_instance:'恢复实例',restore_node:'恢复节点设置',resolve:'解除未接单任务',agent_update:'升级 Agent',accepted:'已接单',confirmed_not_accepted:'核实未接单',not_accepted:'已核实未接单',agent_ack:'确认新版通信',agent_rollback:'Agent 已恢复旧版',agent_ready:'Agent 已更新',agent_switch:'Agent 切换中',agent_signature:'安装包签名不匹配'});
 let page=0,hours=2,metric='cpu',sort='',state='',uid='',node='',epoch=0,queued=false;
 let d,tab=0,query='',group='',kind='',watch=0,history=[],busy=false;
 const chosen=new Set();
@@ -16,8 +16,9 @@ const online=h=>!+h.revoked&&+h.seen>0&&d.time-h.seen<=90;
 const host=i=>d.hosts.find(h=>+h.id===+i.host);
 const info=h=>JSON.parse(h.info||'{}');
 const baseStatus=h=>+h.revoked?'已撤销':!+h.seen?(h.expires>d.time?'待绑定':'绑定过期'):online(h)?'在线':'离线';
-const status=h=>!online(h)?baseStatus(h):({signature:'签名不匹配',unconfirmed:'双向待确认',ok:'双向正常'}[info(h).link]||'在线 · 旧版');
-const active=h=>online(h)&&+h.writable&&!['signature','unconfirmed'].includes(info(h).link);
+const maintenance=h=>+h.maint_until>d.time;
+const status=h=>maintenance(h)?'维护中':!online(h)?baseStatus(h):({signature:'签名不匹配',unconfirmed:'双向待确认',ok:'双向正常'}[info(h).link]||'在线 · 旧版');
+const active=h=>!maintenance(h)&&online(h)&&+h.writable&&!['signature','unconfirmed'].includes(info(h).link);
 const newer=(v,current)=>{
  v=String(v||'').replace(/^v\.?/i,'');current=String(current||'').replace(/^v\.?/i,'');
  return /^\d+\.\d+\.\d+$/.test(current)&&/^\d+\.\d+\.\d+$/.test(v)&&v.localeCompare(current,'en',{numeric:true})>0
@@ -29,15 +30,19 @@ function select(p,options,selected){
  const e=item(p,'select');for(const [id,name] of options)e.add(new Option(name,id));if(selected!==undefined)e.value=selected;return e
 }
 function openTab(t){epoch++;page=0;tab=t;query=group=kind=sort=state='';chosen.clear();watch=0;reload()}
-async function request(body){
- const res=await fetch('/admin/backend/data'+(body?'':'?'+new URLSearchParams({tab,page,uid,node})),body?{method:'POST',headers:{'Content-Type':'application/json','X-Manager-CSRF':d.csrf},body:JSON.stringify(body)}:{cache:'no-store'});
+async function request(body,light=false){
+ const res=await fetch('/admin/backend/data'+(body?'':'?'+new URLSearchParams({tab,page,uid,node,light:+light})),body?{method:'POST',headers:{'Content-Type':'application/json','X-Manager-CSRF':d.csrf},body:JSON.stringify(body)}:{cache:'no-store'});
  if(res.redirected)throw Error('登录已过期，请重新登录');
  const data=await res.json();
  if(!res.ok)throw Error(data.error||'读取失败');return data
 }
-async function reload(){
+let fullAt=0;
+async function reload(poll){
  if(busy){queued=true;return}busy=true;const at=epoch;
- try{const next=await request();if(epoch!==at)return;
+ try{
+ const light=poll===true&&d&&[0,1,2,4,7].includes(tab)&&Date.now()-fullAt<60000;
+ const next=await request(null,light);if(epoch!==at)return;
+ if(light)next.releases=d.releases;else fullAt=Date.now();
  if(tab===9){d={...d,time:next.time,csrf:next.csrf,review:next.review}}else d=next;
  if(watch)history=await request({op:'monitor',id:watch,hours});if(epoch!==at)return;render();el('time').textContent='最近同步 '+date(d.time)}
  catch(e){el('time').textContent='未能更新，请刷新或重新登录'}
@@ -57,6 +62,13 @@ function modal(op,id=0,ids=[]){
   const region=field('region','地区或分组（选填）');region.required=false;region.value=h?.region||'';
   const renew=field('renew_on','续费日期（选填）','date');renew.required=false;renew.value=h?.renew_on||'';
   const quota=field('quota_gib','月流量提醒（收发合计 GiB，留空关闭）','number');quota.required=false;quota.min=1;quota.max=99999999;quota.value=+h?.quota_gib||'';
+  for(const [key,label,len] of [['provider','供应商',80],['labels','标签',120],['memo','备注（请勿填写凭证）',255]]){
+   const input=field(key,label+' · 选填');input.required=false;input.maxLength=len;input.value=h?.[key]||''
+  }
+  const cost=field('cost','月费用（选填）','number');cost.required=false;cost.min=0;cost.step='0.01';cost.value=h?.cost??'';
+  field('currency','费用币种','',['CNY','USD','HKD','JPY','EUR'].map(k=>[k,k])).value=h?.currency||'CNY';
+  const until=field('maint_until','维护至（本地时间，最长 30 天，留空结束）','datetime-local');until.required=false;
+  if(+h?.maint_until>d.time){const t=new Date(h.maint_until*1000);until.value=new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,16)}
   if(op==='bind'){
    field('mode','安装方式','',[['full','新 VPS · Agent + XrayR（Shell）'],['managed','已有后端 · 仅装 Agent，允许管理'],['monitor','已有后端 · 仅装 Agent，只监控']]);
    item(fields,'p','每台 VPS 生成独立绑定码，15 分钟有效。联合安装允许后台升级，XrayR 等你配置后手动启动。已有 Shell 或 Docker 后端请选择仅装 Agent。')
@@ -75,6 +87,11 @@ function modal(op,id=0,ids=[]){
   item(fields,'p',new Set(rows.map(i=>i.host)).size+' 台服务器 · '+rows.length+' 个实例 · '+nodes.size+' 个节点');
   item(fields,'p',rows.map(i=>host(i).name+' / '+i.ref).join('、'));
   if(op==='upgrade'||op==='schedule'){
+   for(const key of new Set(rows.map(i=>+i.host))){
+    const h=d.hosts.find(x=>+x.id===key),f=info(h);
+    const tips=[!active(h)?'不具备下发条件':'',f.available_mb==null?'内存余量未知':f.available_mb<64?'可用内存不足 64 MiB':f.available_mb<128?'可用内存偏低':'',f.free_mb<512?'磁盘不足 512 MiB':'',f.swap_mb===0?'无 Swap':'',newer(d.agent,f.agent)?'Agent 可更新':''].filter(Boolean);
+    item(fields,'p',h.name+' · '+(tips.join(' / ')||'当前资源未发现异常')+' · 最终以执行前检查为准',tips.length?'bm-warn':'')
+   }
    const match=d.releases.filter(r=>rows.every(i=>i.kind===r.kind&&info(host(i)).arch===r.arch)&&(op!=='schedule'||r.channel==='Stable'));
    const latest=match.filter(r=>r.channel==='Stable'&&rows.every(i=>newer(r.version,i.version))).sort((a,b)=>newer(a.version,b.version)?-1:newer(b.version,a.version)?1:0)[0];
    const target=field('id','指定版本','',[['','选择兼容版本'],...match.map(r=>[r.id,r.version+' · '+r.channel+' · '+r.digest.slice(0,10)])]);
@@ -85,6 +102,13 @@ function modal(op,id=0,ids=[]){
   if(op==='agent_update')item(fields,'p','只更新运维 Agent，按服务器去重。更新失败自动恢复原程序。');else if(op!=='backup')item(fields,'p','逐节点检查最近 3 分钟的心跳和双向流量，空闲线路由面板测试账号主动验证。切换后重新检查。已配置本机探针的实例沿用原设置。');
   item(fields,'p',op==='backup'?'配置备份保存在 VPS 本地。':'操作可能中断连接。先执行第一台，每个实例通过后观察 5 分钟，再处理下一个。失败时暂停。')
  }
+ let expected;
+ if(op==='remove_instance'||op==='restore_instance'){
+  const remove=op==='remove_instance',i=(remove?d.instances:d.removed).find(x=>+x.id===+id);
+  expected=i.nodes;
+  item(fields,'p',host(i).name+' · '+i.ref+' · '+JSON.parse(i.nodes).map(n=>'#'+n).join(' '));
+  item(fields,'p',remove?'仅从运维管理和升级列表移除该实例。VPS 上的服务继续运行，节点、备份和记录均保留。可在「已移除实例」恢复。':'恢复后按 Agent 最新上报显示。不会启动或重启服务。')
+ }
  if(op==='restore_node')item(fields,'p','确认恢复变更 #'+id+' 中的设置？恢复后的倍率仅适用于后续采样。');
  if(op==='resolve')item(fields,'p','仅当 Agent 已恢复双向通信、无在途任务，且从未确认接单时才能解除。不会重发原任务。');
  if(op==='revoke')item(fields,'p','撤销 '+d.hosts.find(h=>+h.id===+id).name+' 的身份。已在本机执行的操作仍可能继续。');
@@ -93,7 +117,8 @@ function modal(op,id=0,ids=[]){
  const token=crypto.randomUUID().replaceAll('-','');
  el('form').onsubmit=async e=>{
   e.preventDefault();submit.disabled=true;
-  const body={op,id,ids,request:token,...Object.fromEntries(new FormData(e.target))};
+  const body={op,id,ids,expected,request:token,...Object.fromEntries(new FormData(e.target))};
+  if('maint_until' in body)body.maint_until=body.maint_until?Math.floor(new Date(body.maint_until).getTime()/1000):0;
   if(body.due)body.due=Math.floor(new Date(body.due).getTime()/1000);
   try{
    const out=await request(body);
@@ -125,13 +150,17 @@ function card(p,h){
  const c=item(p,'article'),head=item(c,'div',null,'bm-head'),f=info(h);
  item(head,'h3',h.name);item(head,'span',status(h),'status '+(online(h)?'ok':+h.seen?'bad':'idle'));
  item(c,'p',[h.region,f.os,f.arch,f.agent?'Agent '+f.agent:'',+h.writable?'可管理':'仅监控'].filter(Boolean).join(' · '));
+ if(h.provider||h.labels||h.cost!=null)item(c,'p',[h.provider,h.labels,h.cost!=null?h.cost+' '+h.currency+' / 月':''].filter(Boolean).join(' · '));
+ if(h.memo)item(c,'p',h.memo);
+ if(maintenance(h))item(c,'p','维护至 '+date(h.maint_until)+'，暂停派发新任务','bm-warn');
+ if(f.available_mb!=null)item(c,'p','可用内存 '+f.available_mb+' / '+f.total_mb+' MiB · Swap '+f.swap_mb+' MiB · 剩余磁盘 '+(f.free_mb==null?'未知':(f.free_mb/1024).toFixed(1)+' GiB'));
  if(h.renew_on){
   const days=Math.floor((Date.parse(h.renew_on)-Math.floor((d.time+28800)/86400)*86400000)/86400000);
   item(c,'p','续费日 '+h.renew_on+' · '+(days<0?'已过期':days===0?'今日到期':'剩余 '+days+' 天'),days<=7?'status bad':'')
  }
  if(f.month){
   const used=f.bytes/1073741824;
-  item(c,'p',f.month+' 收发估算 '+used.toFixed(2)+' GiB'+(+h.quota_gib?' / '+h.quota_gib+' GiB':''),+h.quota_gib&&used>=h.quota_gib*.9?'status bad':'');
+  item(c,'p',f.month+' 收发估算 '+used.toFixed(2)+' GiB'+(+h.quota_gib?' / '+h.quota_gib+' GiB · 剩余 '+Math.max(0,h.quota_gib-used).toFixed(2)+' GiB':''),+h.quota_gib&&used>=h.quota_gib*.9?'status bad':'');
   item(c,'small','自 '+date(f.since)+' 起按网卡计数器差值估算，含其他服务，重启或断报可能缺失，不参与计费')
  }else if(+h.quota_gib)item(c,'small','月流量提醒需 Agent 1.2.1 上报网卡计数器');
  if(+h.seen){
@@ -146,7 +175,7 @@ function card(p,h){
  if(!+h.revoked){
   button(tools,'编辑服务器',()=>modal('rename',h.id));
   const targets=d.instances.filter(i=>+i.host===+h.id&&active(h)&&+i.safe);
-  if(+h.seen&&!targets.length&&+h.writable)item(c,'small','请确认配置中的 ApiHost 与绑定网站一致，填写 NodeID 和 ApiKey 后手动启动 XrayR。');
+  if(!maintenance(h)&&+h.seen&&!targets.length&&+h.writable)item(c,'small','请确认配置中的 ApiHost 与绑定网站一致，填写 NodeID 和 ApiKey 后手动启动 XrayR。');
   if(f.link==='ok'&&targets.length){
    const b=button(tools,newer(d.agent,f.agent)?'升级 Agent 至 '+d.agent:'Agent 已是最新',()=>modal('agent_update',0,[+targets[0].id]));
    b.disabled=!newer(d.agent,f.agent)
@@ -193,7 +222,7 @@ function instances(){
     const check=item(title,'input');check.type='checkbox';check.checked=chosen.has(+i.id);check.disabled=!active(h)||!+i.safe;check.setAttribute('aria-label','选择 '+h.name+' '+i.ref);
     check.onchange=()=>{check.checked?chosen.add(+i.id):chosen.delete(+i.id);draw()}
    }
-   title.append(h.name);const good=online(h)&&+i.running;
+   title.append(h.name+' · '+(i.kind==='docker'?'Docker':'Shell'));const good=online(h)&&+i.running;
    item(head,'span',!online(h)?'失联':good?'运行中':'已停止','status '+(good?'ok':'bad'));
    item(c,'p',i.ref+' · '+(i.version||'未知版本')+' · '+info(h).arch);
    item(c,'p',JSON.parse(i.nodes).map(n=>'#'+n).join('  ')||'无匹配的主节点');
@@ -203,17 +232,27 @@ function instances(){
     for(const op of ['backup','restart','upgrade'])button(bar,text(op),()=>modal(op,0,[+i.id]));
     if(info(h).link==='ok'&&newer(d.agent,info(h).agent))button(bar,'升级 Agent',()=>modal('agent_update',0,[+i.id]))
    }else if(!+h.writable)item(c,'small','本机策略仅允许监控')
+   if(tab===2)button(c.querySelector('.bm-tools')||item(c,'div',null,'bm-tools'),'移除实例',()=>modal('remove_instance',i.id))
   }
   if(!rows.length)item(list,'p','没有匹配的实例','bm-sheet bm-empty')
  };
+ if(tab===2&&d.removed?.length){
+  const bin=item(content,'details',null,'bm-sheet');
+  item(bin,'summary','已移除实例 · '+d.removed.length);
+  for(const i of d.removed){
+   const row=item(bin,'div',null,'bm-tools');
+   item(row,'span',host(i).name+' · '+i.ref+' · '+JSON.parse(i.nodes).map(n=>'#'+n).join(' ')+' · '+date(i.removed_at));
+   button(row,'恢复实例',()=>modal('restore_instance',i.id))
+  }
+ }
  search.oninput=()=>{query=search.value;chosen.clear();draw()};
  regions.onchange=modes.onchange=()=>{group=regions.value;kind=modes.value;chosen.clear();draw()};draw()
 }
 function fleet(bound){
  const controls=item(content,'div',null,'bm-tools');
- const q=item(controls,'input');q.type='search';q.placeholder='名称 / 节点 ID / 版本';q.value=query;
+ const q=item(controls,'input');q.type='search';q.placeholder='名称、节点 ID、版本、供应商或标签';q.value=query;
  const reg=select(controls,[['','全部地区'],...[...new Set(bound.map(x=>x.region))].map(v=>[v,v])],group);
- const filter=select(controls,[['','全部状态'],['unhealthy','需处理'],['upgrade','有新版本'],['online','在线'],['offline','离线']],state);
+ const filter=select(controls,[['','全部状态'],['maintenance','维护中'],['unhealthy','需处理'],['upgrade','有新版本'],['online','在线'],['offline','离线']],state);
  const order=select(controls,[['','异常优先'],['cpu','CPU ↓'],['mem','内存 ↓'],['disk','磁盘 ↓'],['rx','接收 ↓'],['tx','发送 ↓']],sort);
  const box=item(content,'div',null,'bm-fleet');
  function draw(){
@@ -225,7 +264,7 @@ function fleet(bound){
    const versions=[...new Set(a.map(i=>i.version||'未知'))].join(' / ');
    const nodes=a.flatMap(i=>JSON.parse(i.nodes)).map(n=>'#'+n).join(' ');
    return {h,f,bad,versions,nodes,can:a.some(upgrade)}
-  }).filter(({h,f,bad,versions,nodes,can})=>(!group||group===h.region)&&(!state||({unhealthy:bad,upgrade:can,online:online(h),offline:!online(h)})[state])&&[h.name,nodes,versions,f.agent].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  }).filter(({h,f,bad,versions,nodes,can})=>(!group||group===h.region)&&(!state||({maintenance:maintenance(h),unhealthy:bad,upgrade:can,online:online(h),offline:!online(h)})[state])&&[h.name,nodes,versions,f.agent,h.provider,h.labels,h.memo].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   all.sort((a,b)=>sort?(+b.f[sort]||0)-(+a.f[sort]||0):b.bad-a.bad);
   for(const {h,f,bad,versions,nodes,can} of all){
    const row=item(box,'details'),r=item(row,'summary');
@@ -283,7 +322,7 @@ function render(){
   if(h){
    card(content,h);const g=item(content,'article');
    const period=select(g,[[2,'2 小时'],[24,'24 小时'],[168,'7 天'],[720,'30 天']],hours);
-   const type=select(g,[['cpu','CPU'],['mem','内存'],['rx','接收'],['tx','发送']],metric);
+   const type=select(g,[['cpu','CPU'],['mem','内存'],['disk','磁盘'],['rx','接收'],['tx','发送']],metric);
    period.onchange=()=>{hours=+period.value;epoch++;reload()};type.onchange=()=>{metric=type.value;render()};
    const net=['rx','tx'].includes(metric),max=net?Math.max(1,...history.map(r=>+JSON.parse(r.sample)[metric]||0)):100;
    if(history.length)item(g,'small','实际采样 '+date(history.at(-1).minute_at)+' 至 '+date(history[0].minute_at));
@@ -296,6 +335,11 @@ function render(){
  }
  if(tab<=1){
   const hosts=tab===1?d.hosts:bound;
+  if(tab===1){
+   const costs={};
+   for(const h of bound)if(h.cost!=null)costs[h.currency]=(costs[h.currency]||0)+Math.round(+h.cost*100);
+   if(Object.keys(costs).length)item(content,'p','月费合计 · '+Object.entries(costs).map(([k,v])=>(v/100).toFixed(2)+' '+k).join(' / '))
+  }
   if(hosts.length)fleet(hosts);
   const list=item(content,'div',null,'bm-list');
   if(!hosts.length){
@@ -348,13 +392,20 @@ function render(){
   const row=item(box,'div',null,'bm-line'),head=item(row,'div',null,'bm-head');
   item(head,'h3','#'+j.id+' · '+j.name+' · '+text(j.action));item(head,'span',text(j.state),'status '+(j.state==='ok'?'ok':['pending','running'].includes(j.state)?'idle':'bad'));
   item(row,'p',j.ref+' · 批次 '+j.batch+' '+text(j.batch_state)+' · '+date(j.updated));
-  if(j.detail)item(row,'small',({inventory:'实例检查',backup:'备份检查',probe_required:'旧版 Agent 缺少本地探针，请先更新 Agent',preflight:'检查近期心跳和双向流量',probe_api:'面板或节点心跳不可用，未切换',probe_offline:'实例未运行，未切换',probe_local:'本机探针配置不完整或检测失败',probe_idle:'空闲节点未通过主动验证，未切换。请检查测试账号权限和线路连通性',probe_start:'等待切换后的新心跳与流量',download:'下载与校验',applying:'切换版本',verify:'验证服务',healthy:'验证通过',saved:'已备份',restored:'已恢复',interrupted:'执行中断',bad_backup:'备份无效',rollback:'回滚待核实',accepted:'已领取'})[j.detail]||text(j.detail));
+  if(j.detail)item(row,'small',({inventory:'实例检查',backup:'备份检查',probe_required:'旧版 Agent 缺少本地探针，请先更新 Agent',preflight:'检查近期心跳和双向流量',probe_api:'面板或节点心跳不可用，未切换',probe_offline:'实例未运行，未切换',probe_local:'本机探针配置不完整或检测失败',probe_idle:'空闲节点未通过主动验证，未切换。请检查测试账号权限和线路连通性',probe_start:'等待切换后的新心跳与流量',download:'下载与校验',applying:'切换版本',verify:'验证服务',healthy:'验证通过',saved:'已备份',restored:'已恢复',out_of_memory:'内存耗尽，系统终止 Agent，请核查资源后重试',memory_low:'可用内存不足 64 MiB，未切换',disk:'磁盘可用空间不足或无法读取',interrupted:'Agent 执行中断，请核对系统日志和当前版本',bad_backup:'备份无效',rollback:'回滚待核实',accepted:'已领取'})[j.detail]||text(j.detail));
+  if(j.steps){
+   const log=item(row,'details');item(log,'summary','执行记录 · '+JSON.parse(j.expected||'[]').map(id=>'#'+id).join(' '));
+   const steps=JSON.parse(j.steps);
+   j.initial_version=steps.issued?.[1];
+   for(const [k,[t]] of Object.entries(steps).sort((a,b)=>a[1][0]-b[1][0]))item(log,'p',date(t)+' · '+(({issued:'下发',preflight:'连通性预检',applying:'切换版本',verify:'验证服务',download:'下载与校验',healthy:'通过验证',probe_start:'等待心跳',saved:'备份完成',restored:'已恢复'})[k]||text(k)))
+  }
   const target=d.releases.find(r=>+r.id===+j.target);
-  if(j.action==='upgrade'&&target)item(row,'small',' 当前 '+j.version+' · 目标 '+target.version);
+  if(j.action==='upgrade'&&target)item(row,'small',(j.initial_version?' 升级前 '+j.initial_version+' ·':'')+' 当前 '+j.version+' · 目标 '+target.version);
   if(j.state==='running'){const p=item(row,'progress');p.max=6;p.value=({accepted:1,preflight:2,download:3,applying:4,probe_start:5,verify:5})[j.detail]||0}
   if(tab===7&&j.state==='unknown'&&!j.detail&&!+j.snapshot_id)button(row,'核实后解除',()=>modal('resolve',+j.id));
-  if(tab===7&&['failed','rolled_back'].includes(j.state)&&j.action==='upgrade')button(row,'重新选择版本升级',()=>modal('upgrade',0,[+j.instance]));
-  if(tab===5)button(row,'回滚到备份 #'+j.snapshot_id,()=>modal('rollback',+j.snapshot_id,[+j.instance]));
+  const managed=d.instances.some(i=>+i.id===+j.instance);
+  if(managed&&tab===7&&['failed','rolled_back'].includes(j.state)&&j.action==='upgrade')button(row,'重新选择版本升级',()=>modal('upgrade',0,[+j.instance]));
+  if(managed&&tab===5)button(row,'回滚到备份 #'+j.snapshot_id,()=>modal('rollback',+j.snapshot_id,[+j.instance]));
   if(tab===7&&!batches.has(j.batch)&&['active','paused'].includes(j.batch_state)){
    button(row,'取消剩余任务',()=>modal('cancel',j.batch));batches.add(j.batch)
   }
@@ -373,6 +424,7 @@ function render(){
  }
 }
 el('reload').onclick=reload;
-setInterval(()=>{if(!document.hidden&&!dialog.open&&!content.querySelector('details[open]')&&tab!==9&&!content.contains(document.activeElement)&&(!chosen.size||tab!==4))reload()},15000);
-reload()
+setInterval(()=>{if(!document.hidden&&!dialog.open&&!content.querySelector('details[open]')&&tab!==9&&!content.contains(document.activeElement)&&(!chosen.size||tab!==4))reload(true)},15000);
+const account=new URLSearchParams(location.search).get('uid');
+reload().then(()=>{if(d&&epoch===0&&/^[1-9]\d*$/.test(account)){uid=account;openTab(9)}})
 })();

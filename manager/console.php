@@ -42,18 +42,13 @@ if(empty($_ENV['enable_detect_offline']) && !empty($_ENV['telegram_chatid']) && 
 }
 $admins=$m->rows('SELECT DISTINCT telegram_id FROM user WHERE is_admin=1 AND telegram_id>0');
 if(!$admins)exit;
+require_once __DIR__.'/ops-notices.php';
 function notifyOps($text){
-    global $admins;
-    foreach($admins as $admin){
-        $c=curl_init('https://api.telegram.org/bot'.$_ENV['telegram_token'].'/sendMessage');
-        curl_setopt_array($c,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>['chat_id'=>$admin->telegram_id,'text'=>"VPS 运维中心\n".$text],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>6]);
-        $body=json_decode(curl_exec($c),true);
-        curl_close($c);
-        if(empty($body['ok']))return false;
-    }
-    return true;
+    global $dir,$admins;
+    return queueOps($dir,$admins,$text,time());
 }
-foreach($m->rows("SELECT h.*,s.renew_on,s.quota_gib FROM bm_host h LEFT JOIN ops9_host s ON s.host=h.id WHERE h.revoked=0 AND h.seen>0") as $h){
+$stopped=array_flip(array_column($m->rows('SELECT DISTINCT i.host FROM bm_instance i JOIN bm_host h ON i.host=h.id AND i.seen=h.seen LEFT JOIN bm_removed r ON r.instance_id=i.id WHERE i.running=0 AND i.safe=1 AND r.instance_id IS NULL'),'host'));
+foreach($m->rows("SELECT h.*,s.renew_on,s.quota_gib FROM bm_host h LEFT JOIN ops9_host s ON s.host=h.id LEFT JOIN ops10_host x ON x.host=h.id WHERE h.revoked=0 AND h.seen>0 AND COALESCE(x.maint_until,0)<=UNIX_TIMESTAMP()") as $h){
     $data=json_decode($h->info,true);
     $alert=$h->seen<time()-120?'离线':(($data['disk']??0)>85?'磁盘占用过高':'');
     if($alert==='' && ($data['link']??'')==='signature')$alert='签名密钥不匹配';
@@ -61,7 +56,7 @@ foreach($m->rows("SELECT h.*,s.renew_on,s.quota_gib FROM bm_host h LEFT JOIN ops
         $last=$m->rows("SELECT JSON_UNQUOTE(JSON_EXTRACT(sample,'$.link')) handshake FROM bm_metric WHERE host=? AND minute_at>=? ORDER BY minute_at DESC LIMIT 3",[$h->id,time()-240]);
         if(count($last)===3 && array_unique(array_column($last,'handshake'))===['unconfirmed'])$alert='连续三分钟双向通信未确认';
     }
-    if($alert==='' && $m->rows('SELECT id FROM bm_instance WHERE host=? AND seen=? AND running=0 AND safe=1',[$h->id,$h->seen]))$alert='实例停止';
+    if($alert==='' && isset($stopped[$h->id]))$alert='实例停止';
     if($alert==='' && (($data['cpu']??0)>90||($data['mem']??0)>90)){
         $history=$m->rows('SELECT sample FROM bm_metric WHERE host=? AND minute_at>=? ORDER BY minute_at DESC LIMIT 5',[$h->id,time()-360]);
         if(count($history)===5 && count(array_filter($history,function($row){
@@ -90,12 +85,14 @@ $checks=[
 $hour=(int)(time()/3600)*3600;
 $checks['流量上报批次冲突']=!$m->rows('SELECT node_id FROM ops8_reports WHERE hour_at>=? AND conflicts>0 LIMIT 1',[$hour-3600]);
 $checks['管理员验证连续失败']=!$m->rows("SELECT actor FROM (SELECT actor,action,stamp FROM bm_audit ORDER BY id DESC LIMIT 500) recent WHERE action='denied' AND stamp>? GROUP BY actor HAVING COUNT(*)>=5 LIMIT 1",[time()-300]);
-$checks['单小时实扣超过当前套餐']=!$m->rows('SELECT o.user_id FROM ops_hour o JOIN user u ON u.id=o.user_id WHERE o.hour_at>=? AND u.transfer_enable>0 GROUP BY o.user_id,o.hour_at,u.transfer_enable HAVING SUM(o.billed-o.prior_bytes)>u.transfer_enable LIMIT 1',[$hour-3600]);
+$spikes=$m->rows('SELECT o.user_id FROM ops_hour o JOIN user u ON u.id=o.user_id WHERE o.hour_at>=? AND u.transfer_enable>0 GROUP BY o.user_id,o.hour_at,u.transfer_enable HAVING SUM(o.billed-o.prior_bytes)>u.transfer_enable ORDER BY o.hour_at DESC,o.user_id LIMIT 5',[$hour-3600]);
+$checks['单小时实扣超过当前套餐']=!$spikes;
 $state=json_decode((string)@file_get_contents($dir.'/alerts.json'),true)?:[];
 foreach($checks as $label=>$healthy){
     $was=$state[$label]??0;
     $next=$healthy?0:min(3,$was+1);
-    if(($was===3)!==($next===3) && !notifyOps($label.($healthy?'已恢复':'异常，请核查')))continue;
+    $detail=($label==='单小时实扣超过当前套餐' && $spikes)?' · 用户 #'.implode(' #',array_unique(array_column($spikes,'user_id'))):'';
+    if(($was===3)!==($next===3) && !notifyOps($label.($healthy?'已恢复':'异常，请核查').$detail))continue;
     $state[$label]=$next;
 }
 foreach(['XrayR'=>$sync,'Docker'=>$sync['docker']??[]] as $label=>$channel){
@@ -106,3 +103,11 @@ foreach(['XrayR'=>$sync,'Docker'=>$sync['docker']??[]] as $label=>$channel){
 }
 file_put_contents($dir.'/alerts.new',json_encode($state));
 rename($dir.'/alerts.new',$dir.'/alerts.json');
+
+deliverOps($dir,$admins,time(),static function($id,$text){
+    $c=curl_init('https://api.telegram.org/bot'.$_ENV['telegram_token'].'/sendMessage');
+    curl_setopt_array($c,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>['chat_id'=>$id,'text'=>"VPS 运维中心\n".$text],CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>3,CURLOPT_TIMEOUT=>6]);
+    $body=json_decode(curl_exec($c),true);
+    curl_close($c);
+    return !empty($body['ok']);
+});

@@ -14,6 +14,9 @@ final class OpsReview
         if($node){$where.=' AND node_id=?';$args[]=$node;}
         $data=[];
         $data['本小时及之前 23 个整点时段 · 用量前 30 项']=$m->rows("SELECT user_id 用户,node_id 节点,SUM(raw_bytes) 原始,SUM(billed) 计费,SUM(billed-prior_bytes) 实扣,SUM(prior_bytes) 未扣,SUM(late_bytes) 补报 FROM ops_hour $where GROUP BY user_id,node_id ORDER BY SUM(billed) DESC LIMIT 30",$args);
+        if($uid||$node){
+            $data['逐小时分节点 · 实扣最高的 30 项，综合倍率按计费除以原始计算']=$m->rows("SELECT hour_at 开始时间,node_id 节点,user_id 用户,SUM(raw_bytes) 原始,ROUND(SUM(billed)/NULLIF(SUM(raw_bytes),0),4) 综合倍率,SUM(billed) 计费,SUM(prior_bytes) 未扣,SUM(billed-prior_bytes) 实扣,SUM(late_bytes) 补报 FROM ops_hour $where GROUP BY hour_at,node_id,user_id ORDER BY SUM(billed-prior_bytes) DESC,hour_at DESC LIMIT 30",$args);
+        }
         if($uid){
             $data['用户 #'.$uid.' · 24 小时内最近 50 笔']=$m->rows('SELECT node_id 节点,log_time 发生于,received_at 上报于,IF(sample_start>0 AND DATE(FROM_UNIXTIME(sample_start))<>DATE(FROM_UNIXTIME(log_time)),1,0) 跨日,u+d 原始,rate 倍率,bill_up+bill_down 计费,charged 实扣,HEX(batch_ref) 批次 FROM user_traffic_log WHERE user_id=? AND log_time>=? '.($node?' AND node_id=?':'').' ORDER BY log_time DESC LIMIT 50',$node?[$uid,$from,$node]:[$uid,$from]);
             $data['逐小时扣量 · 补报可能与未扣重叠']=$m->rows("SELECT hour_at 开始时间,SUM(raw_bytes) 原始,SUM(billed) 计费,SUM(prior_bytes) 重置前未扣,SUM(billed-prior_bytes) 实扣,SUM(late_bytes) 补报 FROM ops_hour $where GROUP BY hour_at ORDER BY hour_at DESC",$args);

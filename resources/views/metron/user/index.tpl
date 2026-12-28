@@ -74,9 +74,13 @@
  <nav class="ub-links" aria-label="常用操作">
   <a href="/user/node">查找节点</a><a href="/user/node#favorites">我的收藏</a><a href="#home-subscription">订阅管理</a><a href="#client-downloads">下载与教程</a>
  </nav>
+ <div style="grid-column:1/-1;padding:var(--pad)">
+ <p id="ub-outlook" style="margin:0 0 8px"></p>
  <p hidden role="status" id="ub-sync"></p>
+ <details><summary style="cursor:pointer;color:var(--blue)">更新订阅后无法连接？</summary><p>请先核对剩余额度和到期日，在客户端更新订阅并重新选择节点。若只有一条线路异常，请查看<a href="/user/node">节点状态</a>，提交工单时附节点名和失败时间，请勿发送订阅链接。</p></details>
+ </div>
 </section>
-<script defer src="/assets/node457/usage.js?v=ops121"></script>
+<script defer src="/assets/node457/usage.js?v=ops122"></script>
 <div class="ub-tools">
  <section id="home-subscription" class="ub-card">
   <h3>订阅管理</h3>

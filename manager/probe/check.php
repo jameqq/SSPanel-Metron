@@ -5,9 +5,10 @@ umask(0077);
 require 'app/predefine.php';require 'vendor/autoload.php';require 'config/.config.php';require 'app/envload.php';require 'config/.metron_setting.php';
 App\Services\Boot::bootDb();
 
-function xhttpConfig($p)
+function xrayConfig($p)
 {
-    $stream=['network'=>'xhttp','security'=>'none','xhttpSettings'=>$p['xhttp-opts']];
+    $stream=['network'=>$p['network'],'security'=>'none'];
+    if($p['network']==='xhttp')$stream['xhttpSettings']=$p['xhttp-opts'];
     $tls=['serverName'=>$p['servername']??$p['server'],'fingerprint'=>$p['client-fingerprint']??'chrome'];
     if(isset($p['reality-opts'])){
         $stream['security']='reality';
@@ -17,7 +18,7 @@ function xhttpConfig($p)
         if(!empty($p['alpn']))$tls['alpn']=$p['alpn'];
         $stream['tlsSettings']=$tls;
     }
-    $user=['id'=>$p['uuid'],'flow'=>$p['flow'],'encryption'=>$p['encryption']??'none'];
+    $user=['id'=>$p['uuid'],'flow'=>$p['flow']??'','encryption'=>$p['encryption']??'none'];
     $server=['address'=>$p['server'],'port'=>(int)$p['port']]+$user;
     return ['log'=>['loglevel'=>'none'],'outbounds'=>[['protocol'=>'vless','settings'=>$server,'streamSettings'=>$stream]]];
 }
@@ -33,8 +34,18 @@ function checkMeta($proxies)
         $proc=proc_open(['/opt/metron-probe/mihomo','-d',$dir,'-f',$dir.'/config','-ext-ctl-unix',$dir.'/s'],
             [['file','/dev/null','r'],['file','/dev/null','w'],['file','/dev/null','w']],$pipes,$dir,['HOME'=>$dir]);
         if(!$proc)return false;
-        for($i=0;$i<60 && !file_exists($dir.'/s');$i++)usleep(15000);
-        if(!file_exists($dir.'/s'))return false;
+        // Mihomo creates the socket before it has loaded every outbound.
+        $q=curl_init('http://localhost/proxies');
+        curl_setopt_array($q,[CURLOPT_UNIX_SOCKET_PATH=>$dir.'/s',CURLOPT_PROXY=>'',CURLOPT_TIMEOUT_MS=>150,CURLOPT_RETURNTRANSFER=>true]);
+        $names=array_column($proxies,'name');
+        $until=microtime(true)+1.3;
+        do{
+            if(!proc_get_status($proc)['running'])return false;
+            usleep(25000);
+            $ready=json_decode(curl_exec($q),true)['proxies']??[];
+            $missing=array_diff($names,array_keys($ready));
+        }while($missing && microtime(true)<$until);
+        if($missing)return false;
         foreach(['cp.cloudflare.com','www.gstatic.com'] as $host){
             if(checkTarget($proxies,$dir,$host))return true;
         }
@@ -75,7 +86,7 @@ function checkNodes($ids)
     if(!$user||!$user->enable||$user->is_admin||$user->is_multi_user||strtotime($user->expire_in)<=time()
         ||strtotime($user->class_expire)<=time()||$user->transfer_enable<=$user->u+$user->d)return false;
     $methods=[1=>'getSS2022Item',11=>'getV2RayItem',12=>'getV2RayItem',14=>'getTrojanItem',15=>'getV2RayItem',16=>'getHysteria2Item',18=>'getAnyTlsItem'];
-    $meta=$xhttp=[];
+    $meta=$xray=[];
     foreach($ids as $id){
         $n=App\Models\Node::find($id);
         if(!$n||$n->type!=1||$n->parent_node_id||$n->node_class>$user->class||($n->node_group && $n->node_group!=$user->node_group))return false;
@@ -84,13 +95,14 @@ function checkNodes($ids)
         $p=App\Utils\AppURI::getClashMetaURI($item);
         if(!$p||!empty($p['skip-cert-verify']))return false;
         $p['name']='node-'.(int)$id;
-        if(($p['network']??'')==='xhttp'){
+        $net=$p['network']??'';
+        if($net==='xhttp'||($net==='tcp' && isset($p['reality-opts']))){
             if($p['type']!=='vless'||!empty($item['extra'])||!empty($item['ech']))return false;
-            $xhttp[]=xhttpConfig($p);
+            $xray[]=xrayConfig($p);
         }else $meta[]=$p;
     }
-    if(!$xhttp)return checkMeta($meta);
-    $json=json_encode($xhttp,JSON_THROW_ON_ERROR);
+    if(!$xray)return checkMeta($meta);
+    $json=json_encode($xray,JSON_THROW_ON_ERROR);
     $proc=proc_open(['/opt/metron-probe/xhttp'],[['pipe','r'],['file','/dev/null','w'],['file','/dev/null','w']],$pipes,null,[]);
     if(!$proc)return false;
     $written=fwrite($pipes[0],$json);

@@ -12,10 +12,11 @@
             <section class="content-inner margin-top-no">
             <details class="card p-5 mb-5" id="admin-review" data-api="/admin/ops/account/{$edit_user->id}">
                 <summary style="cursor:pointer;font-weight:600">流量与订阅诊断</summary>
+                <a href="/admin/backend?uid={$edit_user->id}" class="btn btn-light-primary mt-3" target="_blank" rel="noopener">逐小时核查账单与节点</a>
                 <div class="mt-4" role="status"></div>
                 <button type="button" class="btn btn-light-primary mt-3">刷新</button>
             </details>
-            <script defer src="/assets/node457/review.js?v=1219c"></script>
+            <script defer src="/assets/node457/review.js?v=ops122"></script>
 
                 <div class="card">
                     <div class="card-main">
@@ -252,6 +253,7 @@
                                 <label class="floating-label" for="auto_reset_bandwidth">重置流量值(GB)</label>
                                 <input class="form-control maxwidth-edit" id="auto_reset_bandwidth" type="number"
                                        value="{$edit_user->auto_reset_bandwidth}">
+                                <small id="reset-preview" role="status"></small>
                             </div>
                         </div>
                     </div>

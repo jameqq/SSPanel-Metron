@@ -5,6 +5,19 @@
  function add(p,tag,text,cls=''){
   const e=document.createElement(tag);e.textContent=text;e.className=cls;p.append(e);return e;
  }
+ const day=document.getElementById('auto_reset_day'),quota=document.getElementById('auto_reset_bandwidth'),tip=document.getElementById('reset-preview');
+ if(day&&quota&&tip){
+  const preview=()=>{
+   const n=Number(day.value),today=new Date(Date.now()+28800000);
+   if(!n){tip.textContent='未启用固定日重置';return}
+   if(!Number.isInteger(n)||n<1||n>31||!quota.value||+quota.value<0){tip.textContent='请核对重置日和额度';return}
+   const at=m=>new Date(Date.UTC(today.getUTCFullYear(),m,Math.min(n,new Date(Date.UTC(today.getUTCFullYear(),m+1,0)).getUTCDate())));
+   const m=today.getUTCMonth(),next=at(m)>today?at(m):at(m+1);
+   tip.textContent='下次固定日预计 '+next.toISOString().slice(0,10)+' · 重置为 '+quota.value+' GB · 需账号和等级有效'+(n>28?' · 短月取月末':'')
+  };
+  for(const input of [day,quota])input.addEventListener('input',preview);
+  preview()
+ }
  function table(label,headers,rows){
   add(root,'h5',label,'mt-5');
   if(!rows.length){add(root,'small','暂无记录');return}

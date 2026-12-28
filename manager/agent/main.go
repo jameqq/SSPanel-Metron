@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const version = "1.2.1"
+const version = "1.2.2"
 
 var home = "/var/lib/metron-agent"
 var errSafe = errors.New("safety check failed")
@@ -87,7 +87,10 @@ func save(path string, b []byte, perm os.FileMode) error {
 	if e != nil {
 		return e
 	}
-	if e = os.Rename(f.Name(), path); e != nil {
+	return commitFile(f.Name(), path)
+}
+func commitFile(tmp, path string) error {
+	if e := os.Rename(tmp, path); e != nil {
 		return e
 	}
 	d, e := os.Open(filepath.Dir(path))
@@ -204,6 +207,8 @@ type journal struct {
 	Task    Job
 	Last    result
 	Changed bool
+	PID     int
+	Started int64
 	Old     Instance
 }
 
@@ -233,6 +238,13 @@ func (a *agent) cycle() (bool, error) {
 		if j.Last.State == "running" {
 			j.Last.State = "failed"
 			j.Last.Detail = "interrupted"
+			if j.PID > 0 && j.Started > 0 {
+				pattern := fmt.Sprintf("Killed process %d \\(metron-agent\\)", j.PID)
+				lines, e := run("journalctl", "-k", "-b", "--no-pager", "-o", "cat", "--since=@"+strconv.FormatInt(j.Started, 10), "--grep="+pattern, "-n", "1")
+				if e == nil && strings.Contains(lines, fmt.Sprintf("Killed process %d (metron-agent)", j.PID)) {
+					j.Last.Detail = "out_of_memory"
+				}
+			}
 			if j.Changed {
 				a.undo(&j)
 			}
@@ -262,7 +274,7 @@ func (a *agent) cycle() (bool, error) {
 	if !a.Writable || out.Job.ID <= last {
 		return false, errSafe
 	}
-	j = journal{Task: *out.Job, Last: result{Job: out.Job.ID, State: "running", Detail: "accepted"}}
+	j = journal{PID: os.Getpid(), Started: time.Now().Unix(), Task: *out.Job, Last: result{Job: out.Job.ID, State: "running", Detail: "accepted"}}
 	if e := record("journal", j); e != nil {
 		return false, e
 	}

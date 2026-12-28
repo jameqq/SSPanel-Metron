@@ -85,7 +85,7 @@ func TestDockerRecreateFailure(t *testing.T) {
 	if a.backup(i, 1) != nil {
 		t.Fatal("backup")
 	}
-	if apply(i, nil, "example:broken") == nil {
+	if apply(i, "", "example:broken") == nil {
 		t.Fatal("expected failure")
 	}
 	if a.restore(i, 1, false) != nil || calls != 2 || !strings.Contains(content(i.Compose), "metron-backup:job-1") || !strings.Contains(content(i.Compose), "demo:keep") {
@@ -159,7 +159,7 @@ func TestLegacyCompose(t *testing.T) {
 		return "", errSafe
 	}
 	i, ok := inspect("xrayr-release_xrayr_1", "https://site.invalid")
-	if !ok || !i.Safe || !i.LegacyCompose || apply(i, nil, "example:new") != nil || !recreated {
+	if !ok || !i.Safe || !i.LegacyCompose || apply(i, "", "example:new") != nil || !recreated {
 		t.Fatal("legacy compose")
 	}
 }

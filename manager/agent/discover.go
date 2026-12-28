@@ -259,15 +259,21 @@ func metrics() map[string]any {
 		if f[0] == "MemTotal:" {
 			mem = numeric(f[1])
 		}
+		if f[0] == "SwapTotal:" {
+			data["swap_mb"] = numeric(f[1]) / 1024
+		}
 		if f[0] == "MemAvailable:" {
+			data["available_mb"] = numeric(f[1]) / 1024
 			available = numeric(f[1])
 		}
 	}
 	if mem > 0 {
+		data["total_mb"] = mem / 1024
 		data["mem"] = 100 - available*100/mem
 	}
 	var fs syscall.Statfs_t
 	if syscall.Statfs("/", &fs) == nil && fs.Blocks > 0 {
+		data["free_mb"] = fs.Bavail * uint64(fs.Bsize) >> 20
 		data["disk"] = 100 - fs.Bavail*100/fs.Blocks
 	}
 	for _, s := range strings.Split(content("/proc/net/dev"), "\n") {

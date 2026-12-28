@@ -1,7 +1,6 @@
 package main
 
 import (
-	"archive/zip"
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
@@ -10,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"gopkg.in/yaml.v3"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -88,12 +86,14 @@ func (a *agent) backup(i Instance, id int64) error {
 		return errSafe
 	}
 	if i.Kind == "shell" {
-		b, e := os.ReadFile(i.Binary)
-		if e != nil || len(b) == 0 {
-			return errSafe
+		dst := filepath.Join(dir, "XrayR")
+		tmp, hash, e := stageFile(i.Binary, dst, 0600)
+		if e != nil {
+			return e
 		}
-		s.Hash = checksum(b)
-		if e = save(filepath.Join(dir, "XrayR"), b, 0600); e != nil {
+		defer os.Remove(tmp)
+		s.Hash = hash
+		if e = commitFile(tmp, dst); e != nil {
 			return e
 		}
 	} else {
@@ -132,7 +132,7 @@ func (a *agent) openBackup(i Instance, id int64) (snapshot, error) {
 	}
 	return s, nil
 }
-func getBinary(source, digest string) ([]byte, error) {
+func getBinary(source, digest, binary string) (string, error) {
 	client := http.Client{Timeout: 100 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) > 4 || req.URL.Scheme != "https" || !strings.HasSuffix(req.URL.Hostname(), ".githubusercontent.com") {
 			return errSafe
@@ -141,46 +141,13 @@ func getBinary(source, digest string) ([]byte, error) {
 	}}
 	r, e := client.Get(source)
 	if e != nil {
-		return nil, e
+		return "", e
 	}
 	defer r.Body.Close()
 	if r.StatusCode != 200 {
-		return nil, errSafe
+		return "", errSafe
 	}
-	raw, e := io.ReadAll(io.LimitReader(r.Body, 128<<20))
-	if e != nil || checksum(raw) != digest {
-		return nil, errSafe
-	}
-	return extract(raw)
-}
-func extract(raw []byte) ([]byte, error) {
-	z, e := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
-	if e != nil {
-		return nil, e
-	}
-	var bin []byte
-	for _, f := range z.File {
-		n := filepath.Base(f.Name)
-		if n != "XrayR" && !strings.HasPrefix(n, "XrayR-linux-") {
-			continue
-		}
-		if bin != nil || f.UncompressedSize64 > 256<<20 || !f.Mode().IsRegular() {
-			return nil, errSafe
-		}
-		r, e := f.Open()
-		if e != nil {
-			return nil, e
-		}
-		bin, e = io.ReadAll(r)
-		r.Close()
-		if e != nil || !bytes.HasPrefix(bin, []byte("\x7fELF")) {
-			return nil, errSafe
-		}
-	}
-	if len(bin) == 0 {
-		return nil, errSafe
-	}
-	return bin, nil
+	return unpack(r.Body, digest, home, binary)
 }
 func allowed(s string, prefixes []string) bool {
 	if strings.Contains(s, "..") || strings.ContainsAny(s, "?#@ \r\n") {
@@ -193,24 +160,24 @@ func allowed(s string, prefixes []string) bool {
 	}
 	return false
 }
-func (a *agent) prepare(j Job, i Instance) ([]byte, string, error) {
+func (a *agent) prepare(j Job, i Instance) (string, string, error) {
 	r := j.Release
 	if r.Kind != i.Kind || r.Arch != runtime.GOARCH || !allowed(r.Source, a.Sources) || !regexp.MustCompile("^[a-f0-9]{64}$").MatchString(r.Digest) {
-		return nil, "", errSafe
+		return "", "", errSafe
 	}
 	if i.Kind == "shell" {
 		if !strings.HasPrefix(r.Source, "https://github.com/") || !strings.Contains(r.Source, "/releases/download/") {
-			return nil, "", errSafe
+			return "", "", errSafe
 		}
-		bin, e := getBinary(r.Source, r.Digest)
+		bin, e := getBinary(r.Source, r.Digest, i.Binary)
 		return bin, "", e
 	}
 	if strings.HasPrefix(r.Source, "-") || !strings.Contains(r.Source, ":") {
-		return nil, "", errSafe
+		return "", "", errSafe
 	}
 	image := r.Source + "@sha256:" + r.Digest
 	_, e := run("docker", "pull", image)
-	return nil, image, e
+	return "", image, e
 }
 func compose(i Instance, args ...string) (string, error) {
 	opts := []string{"--project-directory", filepath.Dir(i.Compose), "--project-name", i.Project, "-f", i.Compose}
@@ -256,10 +223,10 @@ func replaceImage(raw []byte, service, expected, image string) ([]byte, error) {
 	lines[n.Line-1] = match[1] + image + match[2]
 	return []byte(strings.Join(lines, "\n")), nil
 }
-func apply(i Instance, bin []byte, image string) error {
+func apply(i Instance, bin, image string) error {
 	if i.Kind == "shell" {
-		if bin != nil {
-			if e := save(i.Binary, bin, 0755); e != nil {
+		if bin != "" {
+			if e := commitFile(bin, i.Binary); e != nil {
 				return e
 			}
 		}
@@ -299,11 +266,16 @@ func (a *agent) restore(i Instance, id int64, config bool) error {
 	if e != nil {
 		return e
 	}
-	var bin []byte
+	var bin string
 	image := ""
 	if i.Kind == "shell" {
-		bin, e = os.ReadFile(filepath.Join(folder(id), "XrayR"))
-		if e != nil || checksum(bin) != s.Hash {
+		var digest string
+		bin, digest, e = stageFile(filepath.Join(folder(id), "XrayR"), i.Binary, 0755)
+		if e != nil {
+			return e
+		}
+		defer os.Remove(bin)
+		if digest != s.Hash {
 			return errSafe
 		}
 	} else {
@@ -463,7 +435,18 @@ func (a *agent) perform(j *journal) {
 		return
 	}
 	j.Last.Detail = "disk"
-	for _, path := range []string{home, filepath.Dir(i.Config)} {
+	paths := []string{home, filepath.Dir(i.Config)}
+	if i.Kind == "shell" && job.Action == "upgrade" {
+		paths = append(paths, filepath.Dir(i.Binary))
+		for _, line := range strings.Split(content("/proc/meminfo"), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 && fields[0] == "MemAvailable:" && numeric(fields[1]) < 64*1024 {
+				j.Last.Detail = "memory_low"
+				return
+			}
+		}
+	}
+	for _, path := range paths {
 		var space syscall.Statfs_t
 		if syscall.Statfs(path, &space) != nil || space.Bavail*uint64(space.Bsize) < 512<<20 {
 			return
@@ -481,6 +464,10 @@ func (a *agent) perform(j *journal) {
 		}
 	}
 	j.Last.Detail = "backup"
+	if _, e := a.report(result{Job: job.ID, State: "running", Detail: "backup"}); e != nil {
+		j.Last.Detail = "probe_api"
+		return
+	}
 	if a.backup(i, job.ID) != nil {
 		return
 	}
@@ -490,7 +477,7 @@ func (a *agent) perform(j *journal) {
 		j.Last.Detail = "saved"
 		return
 	}
-	var bin []byte
+	var bin string
 	var image string
 	var e error
 	if job.Action == "upgrade" {
@@ -499,6 +486,9 @@ func (a *agent) perform(j *journal) {
 		bin, image, e = a.prepare(job, i)
 		if e != nil {
 			return
+		}
+		if bin != "" {
+			defer os.Remove(bin)
 		}
 	}
 	if job.Action == "rollback" {

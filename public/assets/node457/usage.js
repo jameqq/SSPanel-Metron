@@ -110,12 +110,25 @@
    }
    if(d.expires>0)home.querySelector('.ub-amount').title='到期前剩余 '+Math.max(0,Math.ceil((d.expires-d.asOf)/3600))+' 小时';
    data=d;get('yesterday').textContent='昨日　'+fmt(d.series[28]);draw();
+   const week=d.series.slice(-8,-1),outlook=get('outlook');
+   if(outlook){
+    let summary='本月已记录计费 '+fmt(d.month);
+    if(week.length===7&&week.every(Number.isFinite)){
+     const mean=week.reduce((a,b)=>a+b,0)/7;
+     summary+=' · 前 7 天日均 '+fmt(mean);
+     if(mean>0&&d.used<d.quota&&d.period&&!d.period.expiresFirst&&d.period.next>d.asOf){
+      const days=(d.quota-d.used)/mean;
+      summary+=days<(d.period.next-d.asOf)/86400?' · 按此用量预计 '+days.toFixed(1)+' 天后用完':' · 按此用量预计可用至重置日'
+     }
+    }
+    outlook.textContent=summary;
+   }
    const s=d.sync;
    get('sync').hidden=!+s.total;
    if(+s.total){
     const done=+s.done||0;
     get('sync').hidden=false;
-    get('sync').textContent='订阅更新 · 已确认应用新账号配置的主节点 '+done+' / '+s.total+(done<+s.total?'。旧版节点无法回传确认，未确认不代表不可用。':'');
+    get('sync').textContent='订阅更新'+(+s.changed?' '+date(s.changed)+' '+new Date((+s.changed+28800)*1000).toISOString().slice(11,16):'')+' · 已确认应用新账号配置的主节点 '+done+' / '+s.total+(done<+s.total?'。旧版节点无法回传确认，未确认不代表不可用。':'');
     if(done<+s.capable&&++attempt<10)timer=setTimeout(refresh,20000);
    }
   }catch{get('asof').textContent='更新失败';if(!data){get('total').textContent='暂时无法读取记录，请稍后刷新';get('yesterday').textContent='昨日记录不可用'}}finally{get('refresh').disabled=false}

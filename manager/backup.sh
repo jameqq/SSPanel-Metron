@@ -57,6 +57,15 @@ gpg=(gpg --batch --no-tty --pinentry-mode loopback --passphrase-file "$cfg/backu
 "${gpg[@]}" --decrypt archive.gpg | cmp - bundle.tar
 name=$(date +%Y%m%d-%H%M%S)
 mv archive.gpg "$root/$name.gpg"
+# Keep the first verified daily snapshot of each week and month on the same volume.
+for period in weekly monthly;do
+    if [[ $period == weekly ]];then slot=$(date +%G-W%V);keep=4;else slot=$(date +%Y-%m);keep=3;fi
+    series="$root/$period"
+    install -d -m 700 "$series"
+    if [[ ! -e "$series/$slot.gpg" ]];then ln "$root/$name.gpg" "$series/$slot.gpg";fi
+    find "$series" -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9]{4}-W?[0-9]{2}\.gpg' -printf '%f\n' |
+        LC_ALL=C sort -r | tail -n "+$((keep+1))" | while read -r old;do unlink "$series/$old";done
+done
 status=ok
 find "$root" -maxdepth 1 -type f -name '????????-??????.gpg' -mtime +13 -delete
 echo "BACKUP_VERIFIED $name"

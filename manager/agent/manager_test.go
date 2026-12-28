@@ -42,7 +42,11 @@ func TestShellBackup(t *testing.T) {
 		}
 		return "", nil
 	}
-	if apply(i, []byte("after"), "") != nil || a.restore(i, 3, true) != nil || content(i.Config) != "test-secret" || content(i.Binary) != "before" || content(q) != "new" {
+	bin, _, err := stage(filepath.Dir(i.Binary), strings.NewReader("after"), maxBinary, 0755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if apply(i, bin, "") != nil || a.restore(i, 3, true) != nil || content(i.Config) != "test-secret" || content(i.Binary) != "before" || content(q) != "new" {
 		t.Fatal("restore")
 	}
 	os.WriteFile(folder(3)+"/XrayR", []byte("tampered"), 0600)
