@@ -1,6 +1,6 @@
 (()=>{
 const root=document.getElementById('ops'), el=id=>document.getElementById('op-'+id), tbody=root.querySelector('tbody');
-const names={0:'SS',1:'SS2022',9:'多用户',11:'VMess',14:'Trojan',15:'VLESS',16:'HY2',17:'TUIC',18:'AnyTLS'};
+const names={0:'SS',1:'SS2022',9:'多用户',11:'VMess',14:'Trojan',15:'VLESS',16:'HY2',17:'TUIC',18:'AnyTLS',19:'NaiveProxy'};
 let servers={};
 let rows=[],byId={},visible=[],selected=new Set(),loading=false, saving=false;
 const send=async(path,body)=>{
@@ -58,7 +58,7 @@ function render(){
   link.referrerPolicy='no-referrer';link.textContent='多地 TCP';link.title='通过 Ping.pe 测试 '+n.tcp_target;
   check.append(link,document.createTextNode(' '));
  }else check.textContent=[16,17].includes(n.sort)?'仅 UDP':'—';
- if(n.tcp_target&&n.parent&&[11,15,18].includes(n.sort)){
+ if(n.tcp_target&&n.parent&&[11,15,18,19].includes(n.sort)){
  const b=document.createElement('button');b.type='button';b.textContent=n.probe===1?'TCP 可达':n.probe===0?'TCP 未通':'检测 TCP';
  b.onclick=async()=>{b.disabled=true;b.textContent='连接中';try{b.textContent=(await send(n.id+'/entry-check',{})).msg}catch{b.textContent='检测失败'}b.disabled=false};check.append(b)
  }

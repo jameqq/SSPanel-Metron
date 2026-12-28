@@ -176,6 +176,10 @@ class LinkController extends BaseController
 
                     $class = ('get' . $SubscribeExtend['class']);
                     $content = self::$class($user, $query_value, $opts, $Rule);
+                    if ($content === null && $Rule['type'] === 'naive' && in_array($key, ['singbox','clashmeta'], true)) {
+                        return $response->withStatus(404)->withHeader('Cache-Control', 'private, no-store')
+                            ->withJson(['msg'=>'当前没有可用的 NaiveProxy 节点']);
+                    }
                     $getBody = self::getBody(
                         $user,
                         $response,
@@ -479,6 +483,10 @@ class LinkController extends BaseController
             'ssd' => '?ssd=1',
             'anxray'=> '?anxray=1',
             'singbox' => '?singbox=1',
+            'naive' => '?singbox=1&type=naive&naive=1',
+            'naive_meta' => '?clashmeta=1&type=naive&naive=1',
+            'naive_all' => '?singbox=1&naive=1',
+            'naive_all_meta' => '?clashmeta=1&naive=1',
             'fancyss' => '?fancyss=1',
             'clash' => '?clash=1',
             'clashmeta' => '?clashmeta=1',
@@ -873,12 +881,13 @@ class LinkController extends BaseController
     {
         $subInfo = self::getSubinfo($user, $clash);
         $userapiUrl = $subInfo['clash'];
+        $Rule['_naive'] = isset($opts['clashmeta']) && ($opts['naive'] ?? '') === '1';
         $ssr_support = ($clash == 2 ? true : false);
         $items = URL::getNew_AllItems($user, $Rule);
         $Proxys = [];
         foreach ($items as $item) {
             if (isset($opts['clashmeta'])) {
-                if (!in_array(AppURI::normalizeItem($item)['type'], ['vless', 'hysteria2', 'anytls', 'tuic'], true)) {
+                if (!in_array(AppURI::normalizeItem($item)['type'], ['vless', 'hysteria2', 'anytls', 'tuic', 'naive'], true)) {
                     continue;
                 }
                 $Proxy = AppURI::getClashMetaURI($item);
@@ -889,6 +898,7 @@ class LinkController extends BaseController
                 $Proxys[] = $Proxy;
             }
         }
+        if ($Rule['_naive'] && $Rule['type'] === 'naive' && !$Proxys) return null;
         if (isset($opts['profiles']) && in_array($opts['profiles'], array_keys($_ENV['Clash_Profiles']))) {
             $Profiles = $opts['profiles'];
             $userapiUrl .= ('&profiles=' . $Profiles);
@@ -932,6 +942,7 @@ class LinkController extends BaseController
             "type" => "urltest",
             "outbounds" => []
         ];
+        $Rule['_naive'] = ($opts['naive'] ?? '') === '1';
         $outbounds[] = &$selector;
         $items = URL::getNew_AllItems($user, $Rule);
         foreach ($items as $item) {
@@ -950,6 +961,7 @@ class LinkController extends BaseController
         }
         $outbounds[] = [ "tag" => "direct", "type" => "direct" ];
         if (count($urltest['outbounds']) === 0) {
+            if ($Rule['_naive'] && $Rule['type'] === 'naive') return null;
             $selector['default'] = 'direct';
             $selector['outbounds'] = ['direct'];
         } else {

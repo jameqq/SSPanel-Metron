@@ -124,13 +124,21 @@ class NodeController extends AdminController
             return 'custom_config 必须是有效的 JSON 对象，最多 60000 字节';
         }
         $node->custom_config = $raw === '' ? null : $raw;
-        if (!in_array($node->sort,[15,16,17,18],true)) return null;
+        if (!in_array($node->sort,[15,16,17,18,19],true)) return null;
         $parts = explode(';',$node->server);
         if (!$parts[0] || preg_match('/\s/',$parts[0])) return '请检查服务器地址';
         if ($node->sort===15 && count($parts)<3) return 'VLESS 需包含地址、端口、Alter ID';
         $opts = [];
         foreach (array_slice($parts,$node->sort===15 ? 5 : 1) as $part) {
             $opts = array_merge($opts,\App\Utils\URL::parse_args($part));
+        }
+        if ($node->sort===19) {
+            if (count($parts)>2 || array_diff(array_keys($opts), ['sni','port','relayserver','outside_port'])) return 'NaiveProxy 使用 HTTPS / HTTP2，请检查参数';
+            $validHost = static function($host) {
+                return filter_var($host,FILTER_VALIDATE_IP) || filter_var($host,FILTER_VALIDATE_DOMAIN,FILTER_FLAG_HOSTNAME);
+            };
+            $sni = $opts['sni'] ?? $parts[0];
+            if (!$validHost($parts[0]) || !$validHost($opts['relayserver'] ?? $parts[0]) || !$validHost($sni) || filter_var($sni,FILTER_VALIDATE_IP)) return '请填写合法的入口地址和证书域名（SNI）';
         }
         $ports = [$opts['port'] ?? '443', $opts['outside_port'] ?? '443'];
         if ($node->sort===15 && !in_array($parts[1],['0',''],true)) $ports[]=$parts[1];
@@ -157,13 +165,19 @@ class NodeController extends AdminController
         $n->sort = (int)$request->getParam('sort');
         $n->server = trim((string)$request->getParam('server'));
         $n->name = '预览';
-        $methods = [15=>'getV2RayItem',16=>'getHysteria2Item',17=>'getTuicItem',18=>'getAnyTlsItem'];
+        $methods = [15=>'getV2RayItem',16=>'getHysteria2Item',17=>'getTuicItem',18=>'getAnyTlsItem',19=>'getNaiveItem'];
         if (!isset($methods[$n->sort])) return $response->withJson(['ret'=>0,'msg'=>'请选择支持的协议']);
         if ($error = $this->configError($n,$request)) return $response->withJson(['ret'=>0,'msg'=>$error]);
         $user = new \App\Models\User();
         $user->uuid = '00000000-0000-4000-8000-000000000000';
         $user->passwd = 'DEMO';
         $item = $n->{$methods[$n->sort]}($user);
+        if ($n->sort===19) {
+            return $response->withHeader('Cache-Control','private, no-store')->withJson(['ret'=>1,'preview'=>[
+                'NaiveProxy'=>\App\Utils\AppURI::getNaiveURI($item),
+                'Mihomo'=>\App\Utils\AppURI::getClashMetaURI($item),
+                'sing-box'=>\App\Utils\AppURI::getSingBoxURI($item)]]);
+        }
         $uri = \App\Utils\AppURI::getV2RayNURI($item);
         $meta = \App\Utils\AppURI::getClashMetaURI($item);
         $sing = \App\Utils\AppURI::getSingBoxURI($item);
@@ -209,9 +223,10 @@ class NodeController extends AdminController
                 $port=$item['port']??0;
                 break;
             case 14:
+            case 19:
             case 18:
                 $opt=\App\Utils\URL::parse_args($parts[1]??'');
-                $any=(int)$node->sort===18;
+                $any=in_array((int)$node->sort,[18,19],true);
                 if(!$any && in_array(strtolower($opt['type']??$opt['net']??''),['kcp','mkcp','quic','h3'],true))return null;
                 $host=$any&&!empty($opt['relayserver'])?$opt['relayserver']:$parts[0];
                 $port=$any&&!empty($opt['outside_port'])?$opt['outside_port']:($opt['port']??443);
@@ -238,8 +253,8 @@ class NodeController extends AdminController
     {
         $n = Node::find((int)$args['id']);
         if ($request->getHeaderLine('X-Requested-With')!=='XMLHttpRequest' || !$n || !$n->parent_node_id
-            || !in_array($n->sort,[11,15,18],true)) return $response->withJson(['msg'=>'不支持此入口']);
-        $item = $n->sort===18 ? $n->getAnyTlsItem($this->user) : $n->getV2RayItem($this->user);
+            || !in_array($n->sort,[11,15,18,19],true)) return $response->withJson(['msg'=>'不支持此入口']);
+        $item = $n->sort===19 ? $n->getNaiveItem($this->user) : ($n->sort===18 ? $n->getAnyTlsItem($this->user) : $n->getV2RayItem($this->user));
         $host = trim($item['address'] ?? $item['add'],'[]');
         $port = (int)$item['port'];
         if (!preg_match('/^[a-zA-Z0-9.-]+$/D',$host) || $port<1 || $port>65535) return $response->withJson(['msg'=>'仅支持公网 IPv4 入口']);
@@ -676,6 +691,9 @@ class NodeController extends AdminController
                     break;
                 case 17:
                     $sort = 'Tuic';
+                    break;
+                case 19:
+                    $sort = 'NaiveProxy';
                     break;
                 case 18:
                     $sort = 'AnyTLS';

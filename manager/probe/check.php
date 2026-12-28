@@ -85,8 +85,8 @@ function checkNodes($ids)
     $user=App\Models\User::find((int)$uid);
     if(!$user||!$user->enable||$user->is_admin||$user->is_multi_user||strtotime($user->expire_in)<=time()
         ||strtotime($user->class_expire)<=time()||$user->transfer_enable<=$user->u+$user->d)return false;
-    $methods=[1=>'getSS2022Item',11=>'getV2RayItem',12=>'getV2RayItem',14=>'getTrojanItem',15=>'getV2RayItem',16=>'getHysteria2Item',18=>'getAnyTlsItem'];
-    $meta=$xray=[];
+    $methods=[1=>'getSS2022Item',11=>'getV2RayItem',12=>'getV2RayItem',14=>'getTrojanItem',15=>'getV2RayItem',16=>'getHysteria2Item',18=>'getAnyTlsItem',19=>'getNaiveItem'];
+    $meta=$xray=$naive=[];
     foreach($ids as $id){
         $n=App\Models\Node::find($id);
         if(!$n||$n->type!=1||$n->parent_node_id||$n->node_class>$user->class||($n->node_group && $n->node_group!=$user->node_group))return false;
@@ -96,18 +96,25 @@ function checkNodes($ids)
         if(!$p||!empty($p['skip-cert-verify']))return false;
         $p['name']='node-'.(int)$id;
         $net=$p['network']??'';
-        if($net==='xhttp'||($net==='tcp' && isset($p['reality-opts']))){
+        if($p['type']==='naive')$naive[]=$p;
+        elseif($net==='xhttp'||($net==='tcp' && isset($p['reality-opts']))){
             if($p['type']!=='vless'||!empty($item['extra'])||!empty($item['ech']))return false;
             $xray[]=xrayConfig($p);
         }else $meta[]=$p;
     }
-    if(!$xray)return checkMeta($meta);
-    $json=json_encode($xray,JSON_THROW_ON_ERROR);
-    $proc=proc_open(['/opt/metron-probe/xhttp'],[['pipe','r'],['file','/dev/null','w'],['file','/dev/null','w']],$pipes,null,[]);
+    if(!$naive)return checkWithCore($xray,$meta);
+    return checkWithCore($naive,$meta,true,$xray);
+}
+
+function checkWithCore($configs,$meta,$isNaive=false,$xray=[])
+{
+    if(!$configs)return checkMeta($meta);
+    $json=json_encode($configs,JSON_THROW_ON_ERROR);
+    $proc=proc_open([$isNaive?'/opt/metron-probe/naive':'/opt/metron-probe/xhttp'],[['pipe','r'],['file','/dev/null','w'],['file','/dev/null','w']],$pipes,null,[]);
     if(!$proc)return false;
     $written=fwrite($pipes[0],$json);
     fclose($pipes[0]);
-    $other=!$meta||checkMeta($meta);
+    $other=$xray?checkWithCore($xray,$meta):(!$meta||checkMeta($meta));
     return proc_close($proc)===0 && $written===strlen($json) && $other;
 }
 

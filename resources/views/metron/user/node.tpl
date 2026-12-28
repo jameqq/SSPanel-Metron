@@ -40,7 +40,7 @@
 <div class="nf-options"><label><input id="nf-online" type="checkbox"> 仅在线</label><label><input id="nf-stars" type="checkbox"> 仅收藏</label><span role="status" id="nf-count"></span><button type="button" class="btn btn-light-primary btn-sm" id="nf-reset">重置</button></div>
 </section>
 <script defer src="/assets/node457/qr.js"></script>
-<script defer src="/assets/node457/finder.js?v=1219c"></script>
+<script defer src="/assets/node457/finder.js?v=naive1"></script>
 
                             {$class = -1} {$dom_head = 0}
                             {foreach $nodes as $node}
@@ -98,7 +98,7 @@
                                  {if $metron['enable_node_traffic_rate']}data-rate="{$node['traffic_rate']}"{/if}
                                  {if $user->isAdmin() && $metron['enable_node_load']}data-load="{$node['latest_load']}"{/if}>
                                 <div class="card card-custom cursor_onclick {$metron['style_shadow']}"
-                                        {if $user->class >= $node['class'] && in_array($node['sort'], [11, 12, 14, 15, 16, 17, 18]) } onclick="showModernNode({$node['id']})"
+                                        {if $user->class >= $node['class'] && in_array($node['sort'], [11, 12, 14, 15, 16, 17, 18, 19]) } onclick="showModernNode({$node['id']})"
                                         {elseif $user->class >= $node['class'] } onclick="node.NodeInfo({$node['id']})"
                                         {else} onclick="node.Classinsufficient()" {/if}>
                                     <div class="card-body pt-6 pl-4 pb-5">
@@ -626,13 +626,13 @@
             status.text('正在加载节点配置…').show();
             $('#nodeinfo-modern-modal').modal('show');
             modernNodeRequest = $.getJSON('/user/nodeinfo/' + id).done(function (data) {
-                if (data.ret !== 1 || !data.info || ![11, 12, 14, 15, 16, 17, 18].includes(data.sort)
-                    || typeof data.url !== 'string' || !/^(vmess|trojan|vless|hysteria2|tuic|anytls):\/\//.test(data.url)) {
+                if (data.ret !== 1 || !data.info || ![11, 12, 14, 15, 16, 17, 18, 19].includes(data.sort)
+                    || typeof data.url !== 'string' || !/^(vmess|trojan|vless|hysteria2|tuic|anytls|naive\+https):\/\//.test(data.url)) {
                     status.text(data.msg || '暂时无法获取节点配置，请刷新后重试。');
                     return;
                 }
                 var info = data.info;
-                var protocol = {11:'VMess',12:'VMess',14:'Trojan',15:'VLESS',16:'Hysteria2',17:'TUIC',18:'AnyTLS'}[data.sort];
+                var protocol = {11:'VMess',12:'VMess',14:'Trojan',15:'VLESS',16:'Hysteria2',17:'TUIC',18:'AnyTLS',19:'NaiveProxy'}[data.sort];
                 $('#nodeinfo-modern-title').text(info.remark || protocol + ' 节点');
                 function field(label, value) {
                     var text = value === undefined || value === null || value === '' ? '—' : String(value);
@@ -672,6 +672,14 @@
                     }
                     if (data.sort === 15) field('VLESS Encryption', info.encryption || 'none');
                 } else {
+                    if (data.sort === 19) {
+                        field('传输协议', 'HTTPS / HTTP2');
+                        field('用户名', info.username);
+                        if (info.address === info.sni) {
+                            var config = {listen:'socks://127.0.0.1:1080',proxy:data.url.split('#')[0].replace('naive+','')};
+                            $('<a>').text('下载官方客户端 config.json').attr({download:'config.json',href:'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(config,null,2))}).appendTo('#nodeinfo-modern-fields');
+                        } else field('导入方式','入口与证书域名不同，请使用支持 SNI 的专用订阅');
+                    }
                     field('认证密码', info.passwd);
                     field('TLS', 'TLS');
                     field('SNI', info.sni);

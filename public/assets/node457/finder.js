@@ -1,7 +1,7 @@
 (()=>{
 const el=k=>document.getElementById('nf-'+k),cards=[...document.querySelectorAll('.nf-card')];
 const key='node-stars-'+document.getElementById('nf').dataset.user;
-const protos={0:'SS',1:'SS2022',10:'SS',11:'VMess',12:'VMess',13:'插件',14:'Trojan',15:'VLESS',16:'Hysteria2',17:'TUIC',18:'AnyTLS'};
+const protos={0:'SS',1:'SS2022',10:'SS',11:'VMess',12:'VMess',13:'插件',14:'Trojan',15:'VLESS',16:'Hysteria2',17:'TUIC',18:'AnyTLS',19:'NaiveProxy'};
 let stars=new Set();
 try{stars=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
 el('stars').checked=location.hash==='#favorites';

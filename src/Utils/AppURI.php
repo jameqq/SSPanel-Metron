@@ -115,6 +115,14 @@ class AppURI
         return strpos($host, ':') !== false ? '[' . $host . ']' : $host;
     }
 
+    public static function getNaiveURI(array $item)
+    {
+        $url = 'naive+https://' . $item['username'] . ':' . $item['passwd'] . '@'
+            . self::uriHost($item['address']) . ':' . $item['port'];
+        if ($item['address'] !== $item['sni']) $url .= '?sni=' . rawurlencode($item['sni']);
+        return $url . '#' . rawurlencode($item['remark']);
+    }
+
     public static function getV2RayNURI(array $item)
     {
         $item = self::normalizeItem($item);
@@ -583,6 +591,11 @@ class AppURI
 
     public static function getClashMetaURI(array $item)
     {
+        if (($item['type'] ?? '') === 'naive') {
+            return ['name'=>$item['remark'], 'type'=>'naive', 'server'=>$item['address'],
+                'port'=>$item['port'], 'protocol'=>'https', 'sni'=>$item['sni'],
+                'username'=>$item['username'], 'password'=>$item['passwd']];
+        }
         $item = self::normalizeItem($item);
         
         if ($item['type'] === 'ssr' && (strpos($item['method'], '2022-') === 0 || strpos($item['method'], '-gcm') !== false || strpos($item['method'], 'poly1305') !== false)) return null;
@@ -1101,6 +1114,11 @@ class AppURI
 
     public static function getSingBoxURI(array $item)
     {
+        if (($item['type'] ?? '') === 'naive') {
+            return ['tag'=>$item['remark'], 'type'=>'naive', 'server'=>$item['address'],
+                'server_port'=>$item['port'], 'username'=>$item['username'], 'password'=>$item['passwd'],
+                'tls'=>['enabled'=>true,'server_name'=>$item['sni']]];
+        }
         $item = self::normalizeItem($item);
         $type = $item['type'];
         if (!in_array($type, ['ss', 'vmess', 'vless', 'trojan', 'hysteria2', 'tuic', 'anytls'], true)) return null;

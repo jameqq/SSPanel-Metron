@@ -4,8 +4,8 @@ const labels={host:'HTTP Host',path:'路径',mode:'XHTTP 模式',extra:'XHTTP ex
 function load(){
  grid.replaceChildren();out.hidden=true;
  const v=+sort.value,tcp=v===15,parts=server.value.split(';'),first=tcp?5:1;
- const supported=v>=15&&v<=18;
- $('op-guide').textContent=supported?'保留原地址中的其他参数。多项参数使用 | 分隔。':'结构化编辑支持 VLESS、Hysteria2、TUIC 和 AnyTLS。';
+ const supported=v>=15&&v<=19;
+ $('op-guide').textContent=v===19?'NaiveProxy · HTTPS / HTTP2，强制证书校验。默认端口 443，请先确认未占用。使用 IP 或中转时填写证书域名。':supported?'保留原地址中的其他参数。多项参数使用 | 分隔。':'结构化编辑支持 VLESS、Hysteria2、TUIC、AnyTLS 和 NaiveProxy。';
  $('op-preview').disabled=!supported;if(!supported)return;
  function field(title,value,set){
  const l=document.createElement('label'),i=document.createElement('input');
@@ -23,8 +23,8 @@ function load(){
  }
  field('服务器',parts[0],x=>parts[0]=x);
  if(tcp){field('端口',parts[1]||443,x=>parts[1]=x);field('传输协议',parts[3]||'tcp',x=>parts[3]=x);field('TLS / 伪装',parts[4]||'none',x=>parts[4]=x)}
- const keys=tcp?'host path mode extra servicename security flow publicKey shortId fp encryption':'port insecure '+(v===16?'obfs obfs_password upmbps downmbps':v===17?'congestion_control udp_relay_mode zero_rtt_handshake':'');
- for(const k of (keys+' sni alpn ech relayserver outside_port').split(' ').filter(Boolean)){
+ const keys=v===19?'port':tcp?'host path mode extra servicename security flow publicKey shortId fp encryption':'port insecure '+(v===16?'obfs obfs_password upmbps downmbps':v===17?'congestion_control udp_relay_mode zero_rtt_handshake':'');
+ for(const k of (keys+(v===19?' sni relayserver outside_port':' sni alpn ech relayserver outside_port')).split(' ').filter(Boolean)){
  let idx=first,val='';
  for(let j=first;j<parts.length;j++)for(const kv of parts[j].split('|'))if(kv.startsWith(k+'=')){idx=j;val=kv.slice(k.length+1)}
  field(labels[k],val,x=>{

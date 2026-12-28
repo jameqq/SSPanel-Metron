@@ -80,13 +80,19 @@
  <details><summary style="cursor:pointer;color:var(--blue)">更新订阅后无法连接？</summary><p>请先核对剩余额度和到期日，在客户端更新订阅并重新选择节点。若只有一条线路异常，请查看<a href="/user/node">节点状态</a>，提交工单时附节点名和失败时间，请勿发送订阅链接。</p></details>
  </div>
 </section>
-<script defer src="/assets/node457/usage.js?v=ops122"></script>
+<script defer src="/assets/node457/usage.js?v=naive1"></script>
 <div class="ub-tools">
  <section id="home-subscription" class="ub-card">
   <h3>订阅管理</h3>
   <p class="ub-caption">选择客户端，复制订阅或打开导入菜单。</p>
   <div class="ub-subs" id="ub-subs">{include file='include/index/sub_button.tpl'}</div>
   <button hidden type="button" id="ub-more" aria-controls="ub-subs" aria-expanded="false">更多客户端</button>
+  <details class="mt-3">
+    <summary>如何使用 NaiveProxy</summary>
+    <p>请确认客户端内核支持 Naive 出站（sing-box 1.13+ 需含 Naive 组件，Mihomo 建议使用 v1.19.36 或更新的兼容版本），在上方 NaiveProxy 菜单复制对应链接，在客户端添加远程订阅并更新。若套餐没有此类节点，请继续使用原订阅。“仅 Naive”只包含该协议，“混合”同时保留其他兼容节点。</p>
+    <p>使用 <a href="https://github.com/klzgrad/naiveproxy/releases" target="_blank" rel="noopener noreferrer">官方桌面客户端</a> 时，打开节点详情，下载 config.json 到程序目录，启动 naive 后将应用的 SOCKS5 代理设为 127.0.0.1:1080。入口与证书域名不同时请使用专用订阅。</p>
+    <p>请勿分享订阅链接或配置。重置订阅后需重新导入。</p>
+  </details>
  </section>
  <div class="ub-download">{include file='include/index/client.tpl'}</div>
  <section class="ub-card ub-news">

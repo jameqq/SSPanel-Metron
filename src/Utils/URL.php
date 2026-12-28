@@ -251,12 +251,17 @@ class URL
             case 'tuic':
                 $sort = [17];
                 break;
+            case 'naive':
+                if (empty($Rule['_naive'])) return [];
+                $sort = [19];
+                break;
             case 'anytls':
                 $sort = [18];
                 break;
             default:
                 $Rule['type'] = 'all';
                 $sort = [0, 1, 10, 11, 12, 13, 14, 15, 16, 17, 18];
+                if (!empty($Rule['_naive'])) $sort[] = 19;
                 $is_ss = [0, 1];
                 break;
         }
@@ -305,7 +310,7 @@ class URL
             // 筛选 End
 
             // 其他类型单端口节点
-            if (in_array($node->sort, [1, 11, 12, 13, 14, 15, 16, 17, 18])) {
+            if (in_array($node->sort, [1, 11, 12, 13, 14, 15, 16, 17, 18, 19])) {
                 $node_class = [
                     1 => 'getSS2022Item',          // Shadowsocks 2022
                     11 => 'getV2RayItem',           // V2Ray
@@ -316,9 +321,10 @@ class URL
                     16 => 'getHysteria2Item',       // Hysteria2
                     17 => 'getTuicItem',            // Tuic
                     18 => 'getAnyTlsItem',          // AnyTLS
+                    19 => 'getNaiveItem',
                 ];
                 $class = $node_class[$node->sort];
-                $item = in_array((int) $node->sort, [16, 17, 18], true)
+                $item = in_array((int) $node->sort, [16, 17, 18, 19], true)
                     ? $node->$class($user, $emoji)
                     : $node->$class($user, 0, 0, 0, $emoji);
                 if ($item != null) {

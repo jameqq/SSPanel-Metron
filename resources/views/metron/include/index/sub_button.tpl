@@ -174,3 +174,13 @@
                                                         <div class="btn-group mb-3 mr-3">
                                                             <button type="button" class="btn btn-pill btn-primary copy-text" data-clipboard-text="{$subInfo["fancyss"]}">复制 Fancyss 订阅</button>
                                                         </div>
+
+<div class="btn-group mb-3 mr-3">
+    <button type="button" class="btn btn-pill btn-primary dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">NaiveProxy</button>
+    <div class="dropdown-menu">
+        <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['naive_meta']|escape:'html'}">复制 Mihomo · 仅 Naive</button>
+        <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['naive']|escape:'html'}">复制 sing-box · 仅 Naive</button>
+        <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['naive_all_meta']|escape:'html'}">复制 Mihomo · 混合</button>
+        <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['naive_all']|escape:'html'}">复制 sing-box · 混合</button>
+    </div>
+</div>

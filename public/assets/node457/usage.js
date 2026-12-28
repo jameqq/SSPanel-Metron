@@ -14,7 +14,7 @@
  const switches=[...document.querySelectorAll('.usage-board [data-span]')];
  let span=7,data,attempt=0,raw=false,timer;
  const more=get('more'),subs=get('subs');
- const favorites=['V2Ray-VLESS','ClashMeta','Shadowrocket','Shadowrocket 规则','Fancyss'];
+ const favorites=['V2Ray-VLESS','ClashMeta','Shadowrocket','Shadowrocket 规则','Fancyss','NaiveProxy'];
  const groups=[...subs.querySelectorAll(':scope>.btn-group')];
  const labels=groups.map(group=>group.querySelector('.btn').textContent.trim());
  const chosen=favorites.map(name=>groups[labels.indexOf(name)]).filter(Boolean);

@@ -89,7 +89,7 @@
 <button type="button" id="op-preview">检查并预览订阅</button>
 <small>使用演示账号，预览仅代表面板输出。请勿对外分享。</small>
 <pre id="op-result" role="status" hidden></pre></div></details>
-<script defer src="/assets/node457/editor.js"></script>
+<script defer src="/assets/node457/editor.js?v=naive1"></script>
 
 <div class="form-group form-group-label">
                                             <label class="floating-label" for="node_ip">节点 IP</label>
@@ -241,6 +241,7 @@
                                                     <option value="16">Hysteria2</option>
                                                     <option value="17">Tuic</option>
                                                     <option value="18">AnyTLS</option>
+                                                    <option value="19">NaiveProxy</option>
                                                 </select>
                                             </div>
                                         </div>

@@ -515,6 +515,23 @@ class Node extends Model
         ];
     }
 
+    public function getNaiveItem(User $user, bool $emoji = false): array
+    {
+        $parts = explode(';', $this->server, 2);
+        $opt = URL::parse_args($parts[1] ?? '');
+        $uuid = $user->getUuid();
+        return [
+            'type' => 'naive',
+            'remark' => ($emoji ? Tools::addEmoji($this->name) : $this->name),
+            'address' => $opt['relayserver'] ?? $parts[0],
+            'port' => (int) ($opt['outside_port'] ?? $opt['port'] ?? 443),
+            'sni' => $opt['sni'] ?? $parts[0],
+            'username' => substr(hash_hmac('sha256', 'metron/naive/name', $uuid), 0, 24),
+            'passwd' => hash_hmac('sha256', 'metron/naive/password', $uuid),
+            'tls' => 'tls', 'alpn' => ['h2'], 'insecure' => false,
+        ];
+    }
+
     public function getAnyTlsItem(User $user, bool $emoji = false): array
     {
         $server = explode(';', $this->server);
