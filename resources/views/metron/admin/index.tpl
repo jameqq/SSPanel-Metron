@@ -83,11 +83,12 @@
                                 <div><dt>剩余磁盘</dt><dd id="ov-disk"></dd></div>
                                 <div><dt>数据库连接</dt><dd id="ov-db"></dd></div>
                             </dl>
+                            <small id="ov-capacity"></small>
                         </div>
                     </div>
                 </div>
             </section>
-            <script defer src="/assets/node457/overview.js?v=1220"></script>
+            <script defer src="/assets/node457/overview.js?v=140"></script>
             <h2 class="ov-subtitle">业务概览</h2>
             <div class="ui-card-wrap">
                 <div class="row ov-business">

@@ -236,6 +236,31 @@ var prev struct {
 
 func numeric(s string) int64     { v, _ := strconv.ParseInt(s, 10, 64); return v }
 func content(path string) string { b, _ := os.ReadFile(path); return string(b) }
+func sampleRate(current, previous int64, seconds float64) int64 {
+	if seconds <= 0 || current <= previous {
+		return 0
+	}
+	return int64(float64(current-previous) / seconds)
+}
+
+func socketCounts(data map[string]any, raw string) {
+	for _, line := range strings.Split(raw, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 3 || f[1] != "inuse" {
+			continue
+		}
+		switch f[0] {
+		case "TCP:", "TCP6:", "UDP:", "UDP6:":
+			n, err := strconv.ParseInt(f[2], 10, 32)
+			if err == nil && n >= 0 {
+				k := strings.ToLower(f[0][:3]) + "_sockets"
+				old, _ := data[k].(int64)
+				data[k] = old + n
+			}
+		}
+	}
+}
+
 func metrics() map[string]any {
 	data := map[string]any{"os": runtime.GOOS, "arch": runtime.GOARCH, "agent": version}
 	stat := strings.Fields(strings.Split(content("/proc/stat"), "\n")[0])
@@ -275,6 +300,9 @@ func metrics() map[string]any {
 	if syscall.Statfs("/", &fs) == nil && fs.Blocks > 0 {
 		data["free_mb"] = fs.Bavail * uint64(fs.Bsize) >> 20
 		data["disk"] = 100 - fs.Bavail*100/fs.Blocks
+		if fs.Files > 0 && fs.Ffree <= fs.Files {
+			data["inode_pct"] = (fs.Files - fs.Ffree) * 100 / fs.Files
+		}
 	}
 	for _, s := range strings.Split(content("/proc/net/dev"), "\n") {
 		f := strings.Fields(s)
@@ -286,13 +314,22 @@ func metrics() map[string]any {
 	}
 	if !prev.t.IsZero() {
 		d := time.Since(prev.t).Seconds()
-		data["rx"] = int64(float64(rx-prev.rx) / d)
-		data["tx"] = int64(float64(tx-prev.tx) / d)
+		data["rx"] = sampleRate(rx, prev.rx, d)
+		data["tx"] = sampleRate(tx, prev.tx, d)
 	}
 	data["rx_total"], data["tx_total"] = rx, tx
 	prev.rx, prev.tx, prev.total, prev.idle, prev.t = rx, tx, total, idle, time.Now()
 	var up float64
 	fmt.Sscan(content("/proc/uptime"), &up)
 	data["uptime"] = int64(up)
+	var one, five, fifteen float64
+	if _, err := fmt.Sscan(content("/proc/loadavg"), &one, &five, &fifteen); err == nil && one >= 0 && five >= 0 && fifteen >= 0 {
+		data["load1_x100"] = int64(one*100 + 0.5)
+		data["load5_x100"] = int64(five*100 + 0.5)
+		data["load15_x100"] = int64(fifteen*100 + 0.5)
+	}
+	socketCounts(data, content("/proc/net/sockstat"))
+	socketCounts(data, content("/proc/net/sockstat6"))
+	data["cores"] = runtime.NumCPU()
 	return data
 }

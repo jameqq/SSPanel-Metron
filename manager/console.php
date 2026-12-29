@@ -51,6 +51,7 @@ $stopped=array_flip(array_column($m->rows('SELECT DISTINCT i.host FROM bm_instan
 foreach($m->rows("SELECT h.*,s.renew_on,s.quota_gib FROM bm_host h LEFT JOIN ops9_host s ON s.host=h.id LEFT JOIN ops10_host x ON x.host=h.id WHERE h.revoked=0 AND h.seen>0 AND COALESCE(x.maint_until,0)<=UNIX_TIMESTAMP()") as $h){
     $data=json_decode($h->info,true);
     $alert=$h->seen<time()-120?'离线':(($data['disk']??0)>85?'磁盘占用过高':'');
+    if($alert==='' && ($data['inode_pct']??0)>=90)$alert='文件索引占用超过或达到 90%';
     if($alert==='' && ($data['link']??'')==='signature')$alert='签名密钥不匹配';
     if($alert==='' && ($data['link']??'')==='unconfirmed'){
         $last=$m->rows("SELECT JSON_UNQUOTE(JSON_EXTRACT(sample,'$.link')) handshake FROM bm_metric WHERE host=? AND minute_at>=? ORDER BY minute_at DESC LIMIT 3",[$h->id,time()-240]);
@@ -76,7 +77,9 @@ foreach($m->rows("SELECT id,state FROM bm_job WHERE state IN ('failed','rolled_b
 
 $result='/var/lib/sspanel-ops8/result';
 $sync=json_decode((string)@file_get_contents($dir.'/release-sync.json'),true);
+$watch=json_decode((string)@file_get_contents($dir.'/watch.json'),true);
 $checks=[
+    '独立巡检'=>!is_file($dir.'/watch.enabled') || ($watch['at']??0)>time()-240,
     '网站备份'=>trim((string)@file_get_contents($result))==='ok' && filemtime($result)>time()-93600,
     '流量归档'=>@filemtime($dir.'/daily.ok')>time()-7200,
     '主动探针'=>is_file($dir.'/probe-user') && file_exists($dir.'/probe.sock'),

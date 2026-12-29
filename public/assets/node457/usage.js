@@ -108,6 +108,8 @@
      get('period').textContent+=' · 至重置日每天可用约 '+fmt((d.quota-d.used)/left);
     }
    }
+   const expiry=get('expiry');
+   if(expiry)expiry.textContent=d.expires>0?'套餐到期 '+new Date((d.expires+28800)*1000).toISOString().slice(0,10)+(d.expires<=d.asOf?' · 已到期':' · 剩余约 '+Math.ceil((d.expires-d.asOf)/86400)+' 天'):'';
    if(d.expires>0)home.querySelector('.ub-amount').title='到期前剩余 '+Math.max(0,Math.ceil((d.expires-d.asOf)/3600))+' 小时';
    data=d;get('yesterday').textContent='昨日　'+fmt(d.series[28]);draw();
    const week=d.series.slice(-8,-1),outlook=get('outlook');

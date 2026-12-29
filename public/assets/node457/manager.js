@@ -153,6 +153,9 @@ function card(p,h){
  if(h.provider||h.labels||h.cost!=null)item(c,'p',[h.provider,h.labels,h.cost!=null?h.cost+' '+h.currency+' / 月':''].filter(Boolean).join(' · '));
  if(h.memo)item(c,'p',h.memo);
  if(maintenance(h))item(c,'p','维护至 '+date(h.maint_until)+'，暂停派发新任务','bm-warn');
+ if(f.load1_x100!=null)item(c,'p','1 分钟负载 '+(f.load1_x100/100).toFixed(2)+' · '+f.cores+' 核'+(f.inode_pct==null?'':' · 文件索引占用 '+f.inode_pct+'%'));
+ if(f.load5_x100!=null&&f.load15_x100!=null)item(c,'p','5 分钟负载 '+(f.load5_x100/100).toFixed(2)+' · 15 分钟负载 '+(f.load15_x100/100).toFixed(2));
+ if(f.tcp_sockets!=null&&f.udp_sockets!=null)item(c,'p','系统套接字 · TCP '+f.tcp_sockets+' · UDP '+f.udp_sockets);
  if(f.available_mb!=null)item(c,'p','可用内存 '+f.available_mb+' / '+f.total_mb+' MiB · Swap '+f.swap_mb+' MiB · 剩余磁盘 '+(f.free_mb==null?'未知':(f.free_mb/1024).toFixed(1)+' GiB'));
  if(h.renew_on){
   const days=Math.floor((Date.parse(h.renew_on)-Math.floor((d.time+28800)/86400)*86400000)/86400000);
@@ -332,14 +335,19 @@ function render(){
   if(h){
    card(content,h);const g=item(content,'article');
    const period=select(g,[[2,'2 小时'],[24,'24 小时'],[168,'7 天'],[720,'30 天']],hours);
-   const type=select(g,[['cpu','CPU'],['mem','内存'],['disk','磁盘'],['rx','接收'],['tx','发送']],metric);
+   const type=select(g,[['cpu','CPU'],['mem','内存'],['disk','磁盘'],['rx','接收'],['tx','发送'],['inode_pct','文件索引'],['load1_x100','1 分钟负载'],['tcp_sockets','TCP 套接字'],['udp_sockets','UDP 套接字']],metric);
    period.onchange=()=>{hours=+period.value;epoch++;reload()};type.onchange=()=>{metric=type.value;render()};
-   const net=['rx','tx'].includes(metric),max=net?Math.max(1,...history.map(r=>+JSON.parse(r.sample)[metric]||0)):100;
+   const net=['rx','tx'].includes(metric),percent=['cpu','mem','disk','inode_pct'].includes(metric);
+   const values=history.map(r=>JSON.parse(r.sample)[metric]).filter(Number.isFinite);
+   const max=percent?100:Math.max(1,...values);
+   const label=n=>net?rate(n):metric==='load1_x100'?(n/100).toFixed(2):n+(percent?'%':'');
+   if(values.length)item(g,'p','区间峰值 '+label(Math.max(...values))+' · 最近有效值 '+label(values[0]));
    if(history.length)item(g,'small','实际采样 '+date(history.at(-1).minute_at)+' 至 '+date(history[0].minute_at));
-   if(!history.length)item(g,'p','等待采样');
+   if(!values.length)item(g,'p','所选时段暂无此指标');
    const bars=item(g,'div',null,'bm-bars');
    for(const r of history.slice().reverse()){
-    const bar=item(bars,'i'),n=JSON.parse(r.sample)[metric]||0;bar.style.height=Math.max(2,n*100/max)+'%';bar.title=date(r.minute_at)+' '+(net?rate(n):n+'%')
+    const bar=item(bars,'i'),n=JSON.parse(r.sample)[metric];
+    bar.style.height=Number.isFinite(n)?Math.max(2,n*100/max)+'%':'0';bar.title=date(r.minute_at)+' '+(Number.isFinite(n)?label(n):'未上报')
    }
   }else item(content,'p','选择已绑定的服务器查看资源与网络速率。','bm-sheet');return
  }
@@ -402,7 +410,7 @@ function render(){
   const row=item(box,'div',null,'bm-line'),head=item(row,'div',null,'bm-head');
   item(head,'h3','#'+j.id+' · '+j.name+' · '+text(j.action));item(head,'span',text(j.state),'status '+(j.state==='ok'?'ok':['pending','running'].includes(j.state)?'idle':'bad'));
   item(row,'p',j.ref+' · 批次 '+j.batch+' '+text(j.batch_state)+' · '+date(j.updated));
-  if(j.detail)item(row,'small',({inventory:'实例检查',backup:'备份检查',probe_required:'旧版 Agent 缺少本地探针，请先更新 Agent',preflight:'检查近期心跳和双向流量',probe_api:'面板或节点心跳不可用，未切换',probe_offline:'实例未运行，未切换',probe_local:'本机探针配置不完整或检测失败',probe_idle:'空闲节点未通过主动验证，未切换。请检查测试账号权限和线路连通性',probe_start:'等待切换后的新心跳与流量',download:'下载与校验',applying:'切换版本',verify:'验证服务',healthy:'验证通过',saved:'已备份',restored:'已恢复',out_of_memory:'内存耗尽，系统终止 Agent，请核查资源后重试',memory_low:'可用内存不足 64 MiB，未切换',disk:'磁盘可用空间不足或无法读取',interrupted:'Agent 执行中断，请核对系统日志和当前版本',bad_backup:'备份无效',rollback:'回滚待核实',accepted:'已领取'})[j.detail]||text(j.detail));
+  if(j.detail)item(row,'small',({inventory:'实例检查',backup:'备份检查',probe_required:'旧版 Agent 缺少本地探针，请先更新 Agent',preflight:'检查近期心跳和双向流量',probe_api:'面板或节点心跳不可用，未切换',probe_offline:'实例未运行，未切换',probe_local:'本机探针配置不完整或检测失败',probe_idle:'空闲节点未通过主动验证，未切换。请检查测试账号权限和线路连通性',probe_start:'等待切换后的新心跳与流量',download:'下载与校验',applying:'切换版本',verify:'验证服务',healthy:'验证通过',saved:'已备份',restored:'已恢复',out_of_memory:'内存耗尽，系统终止 Agent，请核查资源后重试',inode_low:'可用文件索引不足 32 个，已中止操作',memory_low:'可用内存不足 64 MiB，未切换',disk:'磁盘可用空间不足或无法读取',interrupted:'Agent 执行中断，请核对系统日志和当前版本',bad_backup:'备份无效',rollback:'回滚待核实',accepted:'已领取'})[j.detail]||text(j.detail));
   if(j.steps){
    const log=item(row,'details');item(log,'summary','执行记录 · '+JSON.parse(j.expected||'[]').map(id=>'#'+id).join(' '));
    const steps=JSON.parse(j.steps);

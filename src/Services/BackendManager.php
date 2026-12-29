@@ -51,7 +51,7 @@ final class BackendManager
         return bin2hex(sodium_crypto_sign_publickey_from_secretkey($this->key));
     }
 
-    private const AGENT_VERSION='1.2.2';
+    private const AGENT_VERSION='1.4.0';
     private function agentPackage($arch)
     {
         $this->check(in_array($arch,['amd64','arm64'],true));
@@ -320,7 +320,7 @@ final class BackendManager
             $a=$p['info'];
             $info=[];
             foreach(['cpu','mem','disk','rx','tx','uptime'] as $field)$info[$field]=max(0,(int)($a[$field]??0));
-            foreach(['available_mb','total_mb','swap_mb','free_mb'] as $key)if(isset($a[$key]))$info[$key]=max(0,(int)$a[$key]);
+            foreach(['available_mb','total_mb','swap_mb','free_mb','inode_pct','load1_x100','load5_x100','load15_x100','tcp_sockets','udp_sockets','cores'] as $key)if(isset($a[$key]))$info[$key]=max(0,(int)$a[$key]);
             foreach(['arch','agent','os'] as $field)$info[$field]=substr(preg_replace('/[^a-zA-Z0-9 ._+-]/','',$a[$field]??''),0,48);
             if(isset($a['rx_total'],$a['tx_total'])){
                 $old=json_decode($h->info??'',true)?:[];

@@ -25,7 +25,9 @@ class AdminController extends UserController
         $db=$this->user->getConnection();
         if (!isset($args['id'])) {
             $row=$db->table('ops_kv')->where('name','overview')->first();
-            return $response->withJson(['at'=>$row->stamp??0,'report'=>json_decode($row->payload??'{}')]);
+            $watch=json_decode((string)@file_get_contents(dirname(__DIR__,2).'/storage/manager/watch.json'),true);
+            $capacity=($watch['at']??0)>time()-240?array_intersect_key($watch,array_flip(['free','days','used','issues','binlog','binlogAt'])):null;
+            return $response->withJson(['capacity'=>$capacity,'at'=>$row->stamp??0,'report'=>json_decode($row->payload??'{}')]);
         }
         $id=(int)$args['id'];
         $logs=$db->select('SELECT node_id,u,d,rate,bill_up+bill_down billed,charged,log_time,sample_start,

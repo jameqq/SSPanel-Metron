@@ -175,7 +175,7 @@ class PanelOps
         };
         $stamp=$metric('X-Node-Time',4294967295);
         $lag=$stamp ? max(-2147483647,min(2147483647,$now-$stamp)) : null;
-        $prior=$db->table('ops_node')->where('node_id',$id)->first();
+        $prior=$db->table('ops_node')->where('node_id',$id)->first(['revision']);
         $delta=$request->getHeaderLine('X-List-Sync')==='1';
         $snapshot=[];
         $map=[];
@@ -197,8 +197,22 @@ class PanelOps
               queue_bytes=VALUES(queue_bytes),latency_ms=VALUES(latency_ms),clock_gap=VALUES(clock_gap),
               applied=GREATEST(applied,VALUES(applied))',array_merge([$id,$version,$now],$values,[$valid?$now:0,$request->getHeaderLine('X-Queue-Bytes')==='-1' ? -1 : $metric('X-Queue-Bytes',PHP_INT_MAX),$metric('X-Panel-Ms',2147483647),$lag]));
         if (!$delta) return null;
-        if ($rev!==($prior->revision??'')) {
-            $db->table('ops_node')->where('node_id',$id)->update(['revision'=>$rev,'snapshot'=>json_encode($snapshot)]);
+        // The revision is durable. A missing or stale local delta base triggers a full response.
+        $path=dirname(__DIR__,2).'/storage/manager/list-'.(int)$id.'.json';
+        $base=$request->getHeaderLine('X-List-Base');
+        $prev=null;
+        if ($base!=='' && $base===($prior->revision??'') && $base!==$rev) {
+            $prev=json_decode((string)@file_get_contents($path),true);
+        }
+        if ($rev!==($prior->revision??'') || !is_file($path)) {
+            $tmp=@tempnam(dirname($path),'list-tmp-');
+            if ($tmp!==false) {
+                $body=json_encode($snapshot);
+                if (@file_put_contents($tmp,$body)!==strlen($body) || !@rename($tmp,$path)) @unlink($tmp);
+            }
+            if ($rev!==($prior->revision??'')) {
+                $db->table('ops_node')->where('node_id',$id)->update(['revision'=>$rev]);
+            }
         }
         $targets=$db->table('ops_target')->where('node_id',$id)->where('confirmed',0)->where('changed','>',$now-86400)->get();
         foreach ($targets as $target) {
@@ -214,10 +228,8 @@ class PanelOps
         $tag='W/"'.$rev.'"';
         $response=$response->withHeader('ETag',$tag)->withHeader('X-List-Revision',$rev)
             ->withHeader('X-Billing-Boundary',(string)strtotime('tomorrow'))->withHeader('Cache-Control','private, no-store');
-        $base=$request->getHeaderLine('X-List-Base');
         if ($base===$rev && $request->getHeaderLine('If-None-Match')===$tag) return $response->withStatus(304);
         if ($base!=='' && $base===($prior->revision??'')) {
-            $prev=json_decode($prior->snapshot,true);
             if (is_array($prev) && hash('sha256',json_encode($prev))===$base) {
                 $changed=array_values(array_intersect_key($map,array_diff_assoc($snapshot,$prev)));
                 $removed=array_map('intval',array_keys(array_diff_key($prev,$snapshot)));

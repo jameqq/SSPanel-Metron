@@ -56,6 +56,7 @@
   <div id="ub-total" role="status">正在读取流量记录…</div>
   <div id="ub-bars" aria-label="每日流量"></div>
   <div class="ub-top"><span id="ub-range"></span><span id="ub-readout"></span></div>
+  <div id="ub-expiry"></div>
   <small id="ub-period"></small>
   <small id="ub-note"></small>
   </div>
@@ -80,11 +81,11 @@
  <details><summary style="cursor:pointer;color:var(--blue)">更新订阅后无法连接？</summary><p>请先核对剩余额度和到期日，在客户端更新订阅并重新选择节点。若只有一条线路异常，请查看<a href="/user/node">节点状态</a>，提交工单时附节点名和失败时间，请勿发送订阅链接。</p></details>
  </div>
 </section>
-<script defer src="/assets/node457/usage.js?v=naive1"></script>
+<script defer src="/assets/node457/usage.js?v=130"></script>
 <div class="ub-tools">
  <section id="home-subscription" class="ub-card">
   <h3>订阅管理</h3>
-  <p class="ub-caption">选择客户端，复制订阅或打开导入菜单。</p>
+  <p class="ub-caption">V2Ray-VLESS、ClashMeta 和 Shadowrocket 默认不含 NaiveProxy。确认客户端支持后，可在 NaiveProxy 菜单单独订阅。</p>
   <div class="ub-subs" id="ub-subs">{include file='include/index/sub_button.tpl'}</div>
   <button hidden type="button" id="ub-more" aria-controls="ub-subs" aria-expanded="false">更多客户端</button>
   <details class="mt-3">

@@ -451,6 +451,10 @@ func (a *agent) perform(j *journal) {
 		if syscall.Statfs(path, &space) != nil || space.Bavail*uint64(space.Bsize) < 512<<20 {
 			return
 		}
+		if space.Files > 0 && space.Ffree < 32 {
+			j.Last.Detail = "inode_low"
+			return
+		}
 	}
 	if job.Action != "backup" {
 		reason := a.preflight(j)
