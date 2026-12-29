@@ -29,13 +29,26 @@ try {
     $db=(new App\Models\Node)->getConnection();
     $waiting=$db->select("SELECT COUNT(*) AS n FROM information_schema.processlist WHERE state='waiting for handler commit' AND time>=15")[0]->n;
     $admins=array_column($db->select('SELECT DISTINCT telegram_id FROM user WHERE is_admin=1 AND telegram_id>0'),'telegram_id');
-    if ($now-$binlogAt>=1800) {
+    if ($now-$binlogAt>=1800 || ($argv[1]??'')==='check') {
         $binlogAt=$now;
         try {
             $binlog=round(array_sum(array_column($db->select('SHOW BINARY LOGS'),'File_size'))/1073741824,2);
         } catch(Throwable $e) {
-            // Database users without replication privileges still get the disk check.
             $binlog=null;
+            try {
+                // On a local database, use file sizes without reading the logs.
+                $log=$db->select('SELECT @@hostname AS server_name, @@global.log_bin_basename AS prefix_path')[0];
+                if ($log->server_name===gethostname() && preg_match('~^/[\w./-]+$~D',(string)$log->prefix_path)) {
+                    $sizes=[];
+                    foreach (@glob($log->prefix_path.'.[0-9]*')?:[] as $path) {
+                        if (!ctype_digit(substr($path,strlen($log->prefix_path)+1))) continue;
+                        $sizes[]=@filesize($path);
+                    }
+                    if ($sizes && !in_array(false,$sizes,true)) $binlog=round(array_sum($sizes)/1073741824,2);
+                }
+            } catch(Throwable $ignored) {
+                // The log size is optional on restricted or older servers.
+            }
         }
     }
     $checks['数据库']=true;
