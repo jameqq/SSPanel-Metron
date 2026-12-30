@@ -434,6 +434,7 @@ class NodeController extends AdminController
         return $response->write(
             $this->view()
                 ->assign('node', $node)
+                ->assign('vless_status', (int)$node->sort === 15 ? \App\Utils\RealityCapability::diagnose($node) : [])
                 ->assign('parent_nodes', Node::where('parent_node_id', 0)->where('id', '<>', $node->id)->orderBy('name')->get(['id', 'name']))
                 ->display('admin/node/edit.tpl')
         );

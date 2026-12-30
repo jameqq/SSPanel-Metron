@@ -123,6 +123,26 @@ class AppURI
         return $url . '#' . rawurlencode($item['remark']);
     }
 
+    private static function vlessSubscription(array $item): array
+    {
+        if (!empty($item['_inactive_vision'])) $item['flow'] = '';
+        $item['encryption'] = trim((string)($item['encryption'] ?? ''));
+        if ($item['encryption'] === '') $item['encryption'] = 'none';
+        if ($item['net'] === 'xhttp') {
+            if (!in_array($item['mode'], ['auto','stream-one','stream-up','packet-up'], true)) $item['mode'] = 'auto';
+            $extra = json_decode($item['extra'] ?? '{}');
+            if (is_object($extra)) {
+                if (isset($extra->noGRPCHeader) && is_bool($extra->noGRPCHeader)) {
+                    $item['no_grpc_header'] = $extra->noGRPCHeader;
+                } elseif (isset($item['no_grpc_header'])) {
+                    $extra->noGRPCHeader = filter_var($item['no_grpc_header'], FILTER_VALIDATE_BOOLEAN);
+                    $item['extra'] = json_encode($extra, JSON_UNESCAPED_SLASHES);
+                }
+            }
+        }
+        return $item;
+    }
+
     public static function getV2RayNURI(array $item)
     {
         $item = self::normalizeItem($item);
@@ -144,7 +164,10 @@ class AppURI
         $query = [];
         if (in_array($type, ['vless', 'trojan'], true)) {
             $credential = $type === 'vless' ? $item['id'] : $item['passwd'];
-            if ($type === 'vless') $query['encryption'] = $item['encryption'] ?? 'none';
+            if ($type === 'vless') {
+                $item = self::vlessSubscription($item);
+                $query['encryption'] = $item['encryption'];
+            }
             $query['type'] = $item['net'];
             $query['security'] = $item['security'] === 'reality' ? 'reality' : ($item['tls'] ?: 'none');
             if ($query['security'] !== 'none') {
@@ -716,12 +739,13 @@ class AppURI
                     'server' => $item['add'],
                     'port' => $item['port'],
                     'uuid' => $item['id'],
-                    'flow' => $item['flow'],
                     'client-fingerprint' => 'chrome',
                     'udp' => true
                 ];
 
-                if (!empty($item['encryption']) && $item['encryption'] !== 'none') {
+                $item = self::vlessSubscription($item);
+                if ($item['flow'] !== '') $return['flow'] = $item['flow'];
+                if ($item['encryption'] !== 'none') {
                     $return['encryption'] = $item['encryption'];
                 }
 
@@ -732,6 +756,9 @@ class AppURI
                         $return['reality-opts'] = [];
                         $return['reality-opts']['public-key'] = isset($item['publicKey']) ? $item['publicKey'] : "";
                         $return['reality-opts']['short-id'] = isset($item['shortId']) ? $item['shortId'] : "";
+                        if (($item['_reality_hybrid'] ?? true) !== false) {
+                            $return['reality-opts']['support-x25519mlkem768'] = true;
+                        }
                     }
                 }
                 if (isset($item['ech']) && $item['ech'] !== '') {
@@ -753,14 +780,12 @@ class AppURI
                     $return['grpc-opts']['grpc-service-name'] = ($item['servicename'] != '' ? $item['servicename'] : "");
                 }
                 if ($item['net'] == 'xhttp') {
-                    $allowMode = ['auto', 'stream-one', 'stream-up', 'packet-up'];
-                    $mode = isset($item['mode']) && in_array($item['mode'], $allowMode) ? $item['mode'] : 'auto';
                     $return['network'] = 'xhttp';
                     $return['xhttp-opts']['path'] = ($item['path'] != '' ? $item['path'] : '/');
                     $return['xhttp-opts']['host'] = ($item['host'] != '' ? $item['host'] : $item['add']);
-                    $return['xhttp-opts']['mode'] = $mode;
+                    $return['xhttp-opts']['mode'] = $item['mode'];
                     if (isset($item['no_grpc_header'])) {
-                        $return['xhttp-opts']['no-grpc-header'] = in_array((string) $item['no_grpc_header'], ['1', 'true'], true);
+                        $return['xhttp-opts']['no-grpc-header'] = filter_var($item['no_grpc_header'], FILTER_VALIDATE_BOOLEAN);
                     }
                 }
                 break;

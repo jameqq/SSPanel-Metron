@@ -363,6 +363,14 @@ class Node extends Model
         $item['remark'] = ($emoji ? Tools::addEmoji($this->name) : $this->name);
         $item['id']     = $user->getUuid();
         $item['class']  = $this->node_class;
+        if ($item['type'] === 'vless') {
+            $v = \App\Utils\AppURI::normalizeItem($item);
+            $report = \App\Utils\RealityCapability::resolve($this, $v);
+            $item['_reality_hybrid'] = $report['required'] ?? true;
+            if (($report['transport'] ?? null) === $v['net'] && !$report['vision'] && $v['flow'] === 'xtls-rprx-vision') {
+                $item['_inactive_vision'] = true;
+            }
+        }
 
         return $item;
     }

@@ -85,6 +85,17 @@
 <details class="op-editor" id="op-editor">
 <summary>协议参数 · 订阅预览 · XrayRP</summary>
 <div class="op-wrap">
+{if !empty($vless_status)}
+<details open>
+<summary>已保存节点 · 订阅诊断</summary>
+<div class="row">
+{foreach $vless_status as $label => $value}
+<div class="col-12 col-md-6 py-1"><strong>{$label|escape:'html'}</strong><br>{$value|escape:'html'}</div>
+{/foreach}
+</div>
+<p>仅核对配置和最近 24 小时的上报，不代表实际连通。未保存的预览使用默认握手设置。</p>
+</details>
+{/if}
 <p id="op-guide"></p><div class="op-grid"></div>
 <p>编辑参数将同步到上方节点地址。VLESS 加密请填客户端参数，切勿填入服务端私钥。</p>
 <label>后端专用 custom_config（可选 JSON 对象）<textarea rows="4" id="op-config" placeholder="留空沿用原有配置">{$node->custom_config|escape:'html'}</textarea></label>

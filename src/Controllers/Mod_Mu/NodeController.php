@@ -31,6 +31,8 @@ class NodeController extends BaseController
             ];
             return $this->echoJson($response, $res);
         }
+        \App\Utils\RealityCapability::report((int) $node_id, $request->getParsedBody()['reality_requires_x25519mlkem768'] ?? null,
+            $request->getParsedBody()['vless_profile'] ?? null);
         // Process totals are for diagnostics only. Billing uses user traffic reports.
         $metrics = $request->getParam('naive');
         if (is_array($metrics) && is_int($metrics['h2'] ?? null) && is_int($metrics['h3'] ?? null)
