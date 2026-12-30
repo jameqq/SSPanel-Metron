@@ -461,7 +461,10 @@ class Node extends Model
         $item['port']     = (isset($opt['port']) ? (int) $opt['port'] : 443);
         $item['passwd']   = $user->getUuid();
         $item['host']     = $item['address'];
-        $item['sni'] = $opt['sni'] ?? $opt['host'] ?? $item['address'];
+        if (!empty($opt['relayserver'])) $item['address']=$opt['relayserver'];
+        if (!empty($opt['outside_port'])) $item['port']=(int)$opt['outside_port'];
+        $item['ech']=$opt['ech']??'';
+        $item['sni'] = $opt['sni'] ?? $opt['host'] ?? $server[0];
         $item['insecure'] = filter_var($opt['insecure'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $item['alpn'] = isset($opt['alpn']) ? explode(',', $opt['alpn']) : [];
         $item['path'] = $opt['path'] ?? '';
@@ -496,6 +499,8 @@ class Node extends Model
             'insecure' => filter_var($opt['insecure'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'obfs' => isset($opt['obfs']) ? $opt['obfs'] : '',
             'obfs_password' => isset($opt['obfs_password']) ? $opt['obfs_password'] : '',
+            'mport' => $opt['mport'] ?? $opt['ports'] ?? '',
+            'hop_interval' => (int) ($opt['hop_interval'] ?? 0),
             'up_mbps' => isset($opt['upmbps']) ? (int) $opt['upmbps'] : 50,
             'down_mbps' => isset($opt['downmbps']) ? (int) $opt['downmbps'] : 200,
             'ech' => isset($opt['ech']) ? $opt['ech'] : '',

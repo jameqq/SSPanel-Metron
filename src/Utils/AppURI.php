@@ -104,7 +104,8 @@ class AppURI
         if (isset($item['alpn']) && !is_array($item['alpn'])) {
             $item['alpn'] = array_values(array_filter(array_map('trim', explode(',', $item['alpn']))));
         }
-        $item['alpn'] = $item['alpn'] ?? [];
+        $item['alpn'] = array_values(array_unique(array_filter(array_map('trim',$item['alpn'] ?? []),'strlen')));
+        if ($item['type']==='vless' && !empty($item['_inactive_vision'])) $item['flow']='';
         $item['port'] = (int) $item['port'];
         return $item;
     }
@@ -125,11 +126,10 @@ class AppURI
 
     private static function vlessSubscription(array $item): array
     {
-        if (!empty($item['_inactive_vision'])) $item['flow'] = '';
         $item['encryption'] = trim((string)($item['encryption'] ?? ''));
         if ($item['encryption'] === '') $item['encryption'] = 'none';
         if ($item['net'] === 'xhttp') {
-            if (!in_array($item['mode'], ['auto','stream-one','stream-up','packet-up'], true)) $item['mode'] = 'auto';
+            if (!in_array($item['mode'], SubscriptionSpec::XHTTP_MODES, true)) $item['mode'] = 'auto';
             $extra = json_decode($item['extra'] ?? '{}');
             if (is_object($extra)) {
                 if (isset($extra->noGRPCHeader) && is_bool($extra->noGRPCHeader)) {
@@ -739,7 +739,7 @@ class AppURI
                     'server' => $item['add'],
                     'port' => $item['port'],
                     'uuid' => $item['id'],
-                    'client-fingerprint' => 'chrome',
+                    'client-fingerprint' => $item['fp'],
                     'udp' => true
                 ];
 
@@ -784,6 +784,7 @@ class AppURI
                     $return['xhttp-opts']['path'] = ($item['path'] != '' ? $item['path'] : '/');
                     $return['xhttp-opts']['host'] = ($item['host'] != '' ? $item['host'] : $item['add']);
                     $return['xhttp-opts']['mode'] = $item['mode'];
+                    $return['xhttp-opts'] += SubscriptionSpec::metaExtra($item);
                     if (isset($item['no_grpc_header'])) {
                         $return['xhttp-opts']['no-grpc-header'] = filter_var($item['no_grpc_header'], FILTER_VALIDATE_BOOLEAN);
                     }
@@ -1182,6 +1183,11 @@ class AppURI
             foreach (['up_mbps', 'down_mbps'] as $key) {
                 if (!empty($item[$key])) $out[$key] = (int) $item[$key];
             }
+            if ($ranges=SubscriptionSpec::ports($item['mport']??'')) {
+                unset($out['server_port']);
+                $out['server_ports']=array_map(static function($p){ return implode(':',$p); },$ranges);
+                if (!empty($item['hop_interval'])) $out['hop_interval']=$item['hop_interval'].'s';
+            }
             if (!empty($item['obfs'])) $out['obfs'] = ['type' => $item['obfs'], 'password' => $item['obfs_password']];
         }
         if ($type === 'tuic') {
@@ -1201,8 +1207,8 @@ class AppURI
             if (!empty($item['ech'])) {
                 $options = self::clashEchOptions($item['ech']);
                 if (!$options) return null;
-                // Without inline key material, sing-box queries DNS for the server name.
                 $out['tls']['ech'] = ['enabled' => true];
+                if (isset($options['query-server-name'])) $out['tls']['ech']['query_server_name']=$options['query-server-name'];
                 if (isset($options['config'])) {
                     $pem = "-----BEGIN ECH CONFIGS-----\n" . chunk_split($options['config'], 64, "\n")
                         . "-----END ECH CONFIGS-----\n";
@@ -1261,6 +1267,10 @@ class AppURI
                 $out['http-opts'] = ['path' => [$item['path'] ?: '/'], 'headers' => ['Host' => [$item['host'] ?: $item['address']]]];
             }
         }
+        if ($meta && $type==='hysteria2' && ($ranges=SubscriptionSpec::ports($item['mport']??''))) {
+            $out['ports']=implode(',',array_map(static function($p){return $p[0]===$p[1]?$p[0]:implode('-',$p);},$ranges));
+            if (!empty($item['hop_interval'])) $out['hop-interval']=(int)$item['hop_interval'];
+        }
         if ($type === 'tuic') {
             $out['udp-relay-mode'] = $item['udp_relay_mode'];
             $out['reduce-rtt'] = (bool) $item['zero_rtt_handshake'];
@@ -1277,7 +1287,7 @@ class AppURI
         return $out;
     }
 
-    private static function clashEchOptions(string $value): ?array
+    public static function clashEchOptions(string $value): ?array
     {
         $value = trim($value);
         // Xray DNS lookup syntax is a resolver instruction, not a Base64 config.

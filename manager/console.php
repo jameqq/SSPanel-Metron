@@ -47,6 +47,18 @@ function notifyOps($text){
     global $dir,$admins;
     return queueOps($dir,$admins,$text,time());
 }
+// Reuse the maintenance lock and existing private admin notification queue.
+$checkFile=$dir.'/subscription-counts.json';
+if (!is_file($checkFile) || filemtime($checkFile)<time()-900) {
+    try {
+        $old=is_file($checkFile)?json_decode(file_get_contents($checkFile),true):[];
+        $counts=\App\Utils\SubscriptionHealth::scan()['counts'];
+        $message=\App\Utils\SubscriptionHealth::alert($counts,$old?:[]);
+        if ((!$message || notifyOps($message)) && file_put_contents($checkFile.'.tmp',json_encode($counts))!==false)
+            rename($checkFile.'.tmp',$checkFile);
+    } catch (\Throwable $e) { error_log('Subscription check failed: '.get_class($e)); }
+}
+
 $stopped=array_flip(array_column($m->rows('SELECT DISTINCT i.host FROM bm_instance i JOIN bm_host h ON i.host=h.id AND i.seen=h.seen LEFT JOIN bm_removed r ON r.instance_id=i.id WHERE i.running=0 AND i.safe=1 AND r.instance_id IS NULL'),'host'));
 foreach($m->rows("SELECT h.*,s.renew_on,s.quota_gib FROM bm_host h LEFT JOIN ops9_host s ON s.host=h.id LEFT JOIN ops10_host x ON x.host=h.id WHERE h.revoked=0 AND h.seen>0 AND COALESCE(x.maint_until,0)<=UNIX_TIMESTAMP()") as $h){
     $data=json_decode($h->info,true);

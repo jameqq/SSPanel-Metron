@@ -210,6 +210,7 @@ return function (SlimApp $app) {
         $this->post('/node',                    App\Controllers\Admin\NodeController::class . ':add');
         $this->get('/ops/overview', App\Controllers\AdminController::class . ':review');
         $this->get('/ops/account/{id:[0-9]+}', App\Controllers\AdminController::class . ':review');
+        $this->get('/node/subscription-health', App\Controllers\Admin\NodeController::class . ':subscriptionHealth');
         $this->get('/node/health', App\Controllers\Admin\NodeController::class . ':health');
         $this->post('/node/bulk', App\Controllers\Admin\NodeController::class . ':bulk');
         $this->post('/node/preview', App\Controllers\Admin\NodeController::class . ':preview');

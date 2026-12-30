@@ -15,8 +15,8 @@ $base = sys_get_temp_dir().'/reality-test-'.bin2hex(random_bytes(6));
 mkdir($base.'/src/Utils',0700,true);
 copy(__DIR__.'/../src/Utils/RealityCapability.php',$base.'/src/Utils/RealityCapability.php');
 require $base.'/src/Utils/RealityCapability.php';
-foreach (['Models/Node','Utils/Tools','Utils/URL','Utils/AppURI','Controllers/Mod_Mu/NodeController'] as $name) require __DIR__.'/../src/'.$name.'.php';
-function report($value,$profile=null) {
+foreach (['Utils/SubscriptionSpec','Models/Node','Utils/Tools','Utils/URL','Utils/AppURI','Controllers/Mod_Mu/NodeController'] as $name) require __DIR__.'/../src/'.$name.'.php';
+function report($value,$profile=null,$version=null) {
     $req = new class {
         public $body;
         public function getParam($k){return '1';}
@@ -24,6 +24,7 @@ function report($value,$profile=null) {
     };
     $req->body=$value===null?[]:['reality_requires_x25519mlkem768'=>$value];
     if ($profile!==null) $req->body['vless_profile']=$profile;
+    if ($version!==null) $req->body['backend_version']=$version;
     (new NodeController)->info($req,null,['id'=>42]);
 }
 function check($expected,$id=42,$tls='reality',$host='sample.invalid'){
@@ -73,7 +74,15 @@ expect($child->getV2RayItem(new User)['_reality_hybrid'],'different key');
 $i=$n->getV2RayItem(new User);
 $i['extra']='{"noGRPCHeader":false,"xPaddingBytes":"100-200"}';
 expect(AppURI::getClashMetaURI($i)['xhttp-opts']['no-grpc-header']===false,'extra override');
-unlink($path);
+$profile=['vision'=>true,'encrypted'=>true,'transport'=>'splithttp','xhttp_mode'=>'packet-up','public_sha256'=>str_repeat('a',64)];
+report(true,$profile,'9.12.32');
+$r=\App\Utils\RealityCapability::read(42);
+expect($r['transport']==='xhttp' && $r['mode']==='packet-up' && $r['version']==='9.12.32' && $r['digest']===$profile['public_sha256'],'capability fields');
+report(true,['xhttp_mode'=>'other','public_sha256'=>'invalid']+$profile,'invalid');
+$r=\App\Utils\RealityCapability::read(42);
+expect(!isset($r['mode']) && !isset($r['version']) && !isset($r['digest']),'reject malformed metadata');
+\App\Utils\RealityCapability::invalidate(42);
+expect(\App\Utils\RealityCapability::read(42)===[],'expire on edit');
 unlink($base.'/src/Utils/RealityCapability.php');
 foreach (['src/Utils','src','storage/manager/reality','storage/manager','storage',''] as $d) rmdir($base.'/'.$d);
 echo "REALITY, relay, Vision, VLESS, Shadowrocket and ClashMeta OK\n";

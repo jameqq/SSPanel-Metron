@@ -21,6 +21,11 @@ use Psr\Http\Message\ResponseInterface;
 class NodeController extends AdminController
 {
     // Only the authenticated admin routes below can use these operations.
+    public function subscriptionHealth($request, $response, $args)
+    {
+        return $response->withHeader('Cache-Control','private, no-store')->withJson(\App\Utils\SubscriptionHealth::scan());
+    }
+
     public function health($request, $response, $args)
     {
         $db = (new Node())->getConnection();
@@ -132,6 +137,8 @@ class NodeController extends AdminController
         foreach (array_slice($parts,$node->sort===15 ? 5 : 1) as $part) {
             $opts = array_merge($opts,\App\Utils\URL::parse_args($part));
         }
+        if ($error=\App\Utils\SubscriptionSpec::error((int)$node->sort,$opts)) return $error;
+        if (!empty($opts['ech']) && !\App\Utils\AppURI::clashEchOptions($opts['ech'])) return 'ECH 参数无效';
         if ($node->sort===19) {
             if (count($parts)>2 || array_diff(array_keys($opts), ['sni','port','relayserver','outside_port','transport'])) return '请检查 NaiveProxy 参数';
             if (!in_array($opts['transport'] ?? 'h2', ['h2','h3','dual'], true)) return '传输模式应为 h2、h3 或 dual';
@@ -189,7 +196,7 @@ class NodeController extends AdminController
         return $response->withHeader('Cache-Control','private, no-store')->withJson(['ret'=>1,
             'preview'=>['v2rayN / v2rayNG / FancySS'=>$uri,
                 'Shadowrocket'=>\App\Utils\AppURI::getShadowrocketURI($item),
-                'Mihomo'=>$meta ?? '不支持，已过滤','sing-box'=>$sing ?? '不支持，已过滤']]);
+                'Mihomo'=>$meta ?? '不支持，已过滤','sing-box'=>$sing ?? (($item['net']??'')==='xhttp'?'不支持 XHTTP，已过滤':(!empty($item['encryption'])?'不支持 VLESS Encryption，已过滤':'不支持，已过滤'))]]);
     }
 
     private function tcpTarget($node)
@@ -521,6 +528,7 @@ class NodeController extends AdminController
         $node->node_bandwidth_limit       = $request->getParam('node_bandwidth_limit') * 1024 * 1024 * 1024;
         $node->bandwidthlimit_resetday    = $request->getParam('bandwidthlimit_resetday');
 
+        $invalidate=(bool)array_intersect(['sort','server','custom_config'],array_keys($node->getDirty()));
         $db=$node->getConnection();
         $db->transaction(function () use ($db,$node) {
             $prev=Node::where('id',$node->id)->lockForUpdate()->first();
@@ -529,6 +537,7 @@ class NodeController extends AdminController
             if (!$node->save()) throw new \RuntimeException('Node update failed');
         });
 
+        if ($invalidate) \App\Utils\RealityCapability::invalidate((int)$node->id);
         if (Config::getconfig('Telegram.bool.UpdateNode')) {
             Telegram::Send(
                 str_replace(

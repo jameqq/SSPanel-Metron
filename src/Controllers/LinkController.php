@@ -887,7 +887,7 @@ class LinkController extends BaseController
         $Proxys = [];
         foreach ($items as $item) {
             if (isset($opts['clashmeta'])) {
-                if (!in_array(AppURI::normalizeItem($item)['type'], ['vless', 'hysteria2', 'anytls', 'tuic', 'naive'], true)) {
+                if (!in_array(AppURI::normalizeItem($item)['type'], array_merge(\App\Utils\SubscriptionSpec::MIXED,['naive']), true)) {
                     continue;
                 }
                 $Proxy = AppURI::getClashMetaURI($item);
@@ -1090,7 +1090,7 @@ class LinkController extends BaseController
                     if (strtotime($user->expire_in) < time()) break;
                     $Rule['_subscription_sort'] = true;
                     $items = [];
-                    $typeOrder = ['hysteria2' => 0, 'vless' => 1, 'anytls' => 2, 'tuic' => 3];
+                    $typeOrder = ['hysteria2' => 0, 'vless' => 1, 'anytls' => 2, 'tuic' => 3, 'trojan' => 4];
                     foreach (array_keys($typeOrder) as $type) {
                         $Rule['type'] = $type;
                         foreach (URL::getNew_AllItems($user, $Rule) as $item) {
@@ -1110,7 +1110,7 @@ class LinkController extends BaseController
                     }
                     break;
                 }
-                $types = ['vless', 'hysteria2', 'anytls', 'tuic'];
+                $types = \App\Utils\SubscriptionSpec::MIXED;
                 foreach ($types as $type) {
                     $Rule['type'] = $type;
                     $return_url .= URL::get_NewAllUrl($user, $Rule);

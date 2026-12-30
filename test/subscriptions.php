@@ -1,0 +1,52 @@
+<?php
+require __DIR__.'/reality.php';
+require __DIR__.'/../src/Utils/SubscriptionHealth.php';
+use App\Utils\SubscriptionSpec as S;
+use App\Utils\SubscriptionHealth as H;
+use App\Utils\AppURI as A;
+use App\Models\Node;
+use App\Models\User;
+use function Tests\expect;
+$key=rtrim(strtr(base64_encode(str_repeat('a',32)),'+/','-_'),'=');
+$enc='mlkem768x25519plus.native.0rtt.'.$key;
+expect(S::publicDigest($enc)===hash('sha256','mlkem768x25519plus.native.'.$key),'digest');
+expect(S::error(15,['encryption'=>'bad']) && !S::error(15,['encryption'=>$enc]),'encryption validation');
+expect(S::error(15,['extra'=>'{"xPaddingBytes":"100-1"}']) && S::error(16,['ports'=>'1,65536']),'range');
+$n=new Node;
+$n->name='Test';$n->node_class=1;$n->id=0;
+$u=new User;$u->passwd='test';
+$n->server='origin.invalid;port=443|obfs=salamander|obfs_password=demo|mport=440-460,500|hop_interval=15|sni=test.invalid';
+$i=$n->getHysteria2Item($u);
+$m=A::getClashMetaURI($i);$s=A::getSingBoxURI($i);
+expect($m['ports']==='440-460,500' && $m['hop-interval']===15 && $s['server_ports']===['440:460','500:500'] && $s['hop_interval']==='15s' && !isset($s['server_port']),'hopping');
+expect(strpos(A::getV2RayNURI($i),'mport=440-460%2C500')!==false,'mport');
+$n->server='origin.invalid;port=443|sni=server.invalid|alpn=h3|zero_rtt_handshake=0';
+$t=$n->getTuicItem($u);
+expect(A::getClashMetaURI($t)['reduce-rtt']===false && A::getSingBoxURI($t)['congestion_control']==='bbr','tuic');
+$n->sort=15;
+$n->server='edge.invalid;443;0;xhttp;tls;sni=test.invalid|fp=firefox|extra={"noGRPCHeader":true,"scMaxEachPostBytes":1000000,"xPaddingBytes":"100-900","xmux":{"maxConcurrency":"4-8"},"downloadSettings":{"address":"down.invalid","port":443,"security":"tls","tlsSettings":{"serverName":"down.invalid"},"xhttpSettings":{"path":"/d"}}}';
+$x=$n->getV2RayItem($u);$m=A::getClashMetaURI($x);
+expect($m['client-fingerprint']==='firefox' && $m['xhttp-opts']['download-settings']['path']==='/d' && $m['xhttp-opts']['reuse-settings']['max-concurrency']==='4-8' && $m['xhttp-opts']['no-grpc-header'],'xhttp');
+expect(A::getSingBoxURI($x)===null,'sing filter');
+$x['net']='ws';unset($x['extra']);$x['ech']='query.invalid+https://dns.invalid/query';
+expect(A::getSingBoxURI($x)['tls']['ech']['query_server_name']==='query.invalid','ech');
+$x['flow']='xtls-rprx-vision';$x['_inactive_vision']=true;
+expect(!isset(A::getSingBoxURI($x)['flow']),'inactive vision');
+$n->server='origin.invalid;port=443|outside_port=8443|relayserver=relay.invalid|sni=sni.invalid';
+$j=$n->getTrojanItem($u);
+expect(A::getClashMetaURI($j)['server']==='relay.invalid' && A::getClashMetaURI($j)['port']===8443 && A::getClashMetaURI($j)['sni']==='sni.invalid','trojan');
+$c=['total'=>20,'failed'=>1,'mismatch'=>0];
+expect(H::alert($c,[])!=='' && H::alert($c,$c)==='' && H::alert(array_merge($c,['total'=>10]),$c)!=='','alert');
+if (isset($argv[1]) && $argv[1]==='fixtures') {
+    $meta=[];$sb=[];
+    $vm=['type'=>'vmess','address'=>'vm.invalid','port'=>443,'tls'=>'tls','net'=>'ws','path'=>'/ws'];
+    $ss=['type'=>'ss','address'=>'ss.invalid','port'=>8443,'method'=>'2022-blake3-aes-128-gcm','passwd'=>base64_encode(str_repeat('a',16))];
+    foreach ([$vm,$ss,$i,$t,$j,$x,array_merge($x,['type'=>'anytls','passwd'=>'demo','address'=>'test.invalid','alpn'=>['h3']])] as $k=>$a) {
+        $a['id']='00000000-0000-4000-8000-000000000042';$a['remark']='sample'.$k;
+        $meta[]=A::getClashMetaURI($a);$sb[]=A::getSingBoxURI($a);
+    }
+    $m['uuid']=$a['id'];$meta[]=$m;
+    echo 'META '.json_encode(['proxies'=>$meta],JSON_UNESCAPED_SLASHES).PHP_EOL;
+    echo 'SING '.json_encode(['outbounds'=>$sb]).PHP_EOL;
+}
+echo "Contract tests passed\n";

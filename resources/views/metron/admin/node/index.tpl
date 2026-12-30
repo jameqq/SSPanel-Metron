@@ -13,7 +13,44 @@
                 <div class="card">
                     <div class="card-main">
                         <div class="card-inner">
-                            <details id="ops" class="card">
+                            <details id="subscription-audit" class="card">
+<summary>订阅健康检查</summary>
+<p>按显示中的 Trojan、VLESS、HY2、TUIC、AnyTLS、NaiveProxy 节点模拟生成，不含真实用户信息。过滤表示客户端不支持，生成通过不代表实连成功。</p>
+<button type="button" class="btn btn-primary" id="sub-run">重新检查</button>
+<input type="search" aria-label="筛选订阅检查" id="sub-filter" placeholder="节点名、ID、协议或问题">
+<p id="sub-summary" role="status"></p>
+<div style="overflow:auto;max-height:55vh"><table class="table" style="min-width:680px">
+<thead><tr><th>节点</th><th>协议</th><th>ClashMeta</th><th>sing-box</th><th>链接</th><th>诊断</th></tr></thead>
+<tbody id="sub-results"></tbody></table></div>
+</details>
+{literal}<script>
+(function(){
+ const byId=id=>document.getElementById(id), box=byId('subscription-audit'), run=byId('sub-run'), info=byId('sub-summary'), filter=byId('sub-filter'), body=byId('sub-results');
+ let rows=[];
+ function render(){
+   body.textContent='';
+   rows.forEach(r=>{
+     const cells=['#'+r.id+' '+r.name,r.protocol,r.meta,r.sing,r.uri,r.status.join(' · ')||'正常'];
+     if(!cells.join(' ').toLowerCase().includes(filter.value.trim().toLowerCase()))return;
+     const tr=body.insertRow();
+     cells.forEach(x=>tr.insertCell().textContent=x);
+   });
+ }
+ async function check(){
+   run.disabled=true;info.textContent='检查中…';rows=[];render();
+   try{
+     const res=await fetch('/admin/node/subscription-health',{cache:'no-store'});
+     if(!res.ok)throw Error();
+     const data=await res.json(), c=data.counts;
+     rows=data.rows;render();
+     info.textContent='节点 '+c.total+' · 生成异常 '+c.failed+' · 后端不一致 '+c.mismatch+' · 待完整上报 '+c.waiting+' · sing-box 过滤 '+c.filtered;
+   }catch(e){info.textContent='检查失败，请刷新页面确认管理员登录状态';}
+   finally{run.disabled=false;}
+ }
+ box.ontoggle=()=>{if(box.open&&!run.disabled)check();};run.onclick=check;filter.oninput=render;
+})();
+</script>{/literal}
+<details id="ops" class="card">
 <summary>节点健康与批量管理</summary>
 <p>点击「多地 TCP」将入口地址和端口交给 Ping.pe 检测。境外可达、境内多地持续失败时可能存在区域限制。全部失败时先检查服务和防火墙。此检测无法判断 UDP 或代理认证。旧版 Trojan 按订阅下发端口检测，鼠标悬停可查看目标。</p>
 <div class="op-wrap">
