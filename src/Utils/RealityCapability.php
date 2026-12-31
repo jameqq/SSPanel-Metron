@@ -6,15 +6,26 @@ final class RealityCapability
 {
     private const DIR = __DIR__ . '/../../storage/manager/reality';
 
-    public static function report(int $id, $required, $profile = null, $version = null): void
+    public static function report(int $id, $required, $profile = null, $version = null, $protocol = null, $hop = null): void
     {
-        if ($id <= 0 || !is_bool($required)) return;
+        if ($id <= 0 || (!is_bool($required) && (!is_string($protocol) || !preg_match('/^[a-z0-9_-]{1,32}$/iD',$protocol)))) return;
+        if (!is_bool($required)) $required=null;
         $file = self::DIR . '/' . $id;
         $data = ['required'=>$required];
         if (is_string($version) && preg_match('/^[0-9]+\.[0-9]+\.[0-9]+$/D',$version)) $data['version']=$version;
+        if (is_array($hop) && is_bool($hop['ready']??null) && is_int($hop['port']??null)
+            && is_string($hop['ports']??null) && strlen($hop['ports'])<=384 && SubscriptionSpec::ports($hop['ports'])) {
+            $data['hop']=['ready'=>$hop['ready'],'port'=>$hop['port'],'ports'=>$hop['ports']];
+        }
         if (is_array($profile) && is_bool($profile['vision'] ?? null) && is_bool($profile['encrypted'] ?? null)
             && in_array($profile['transport'] ?? null, ['tcp','raw','ws','grpc','h2','http','httpupgrade','xhttp','splithttp'], true)) {
             $data['transport'] = ['raw'=>'tcp','splithttp'=>'xhttp'][$profile['transport']] ?? $profile['transport'];
+            foreach (['names'=>'/^[a-z0-9._-]{1,253}$/iD','short_hashes'=>'/^[a-f0-9]{64}$/D'] as $k=>$pattern) {
+                if (!is_array($profile[$k]??null) || count($profile[$k])>128) continue;
+                foreach ($profile[$k] as $v) if (is_string($v) && preg_match($pattern,$v)) $data[$k][] = strtolower($v);
+            }
+            if (in_array($profile['target_tls']??null,['ok','failed'],true)) $data['target_tls']=$profile['target_tls'];
+            if (is_int($profile['cert_expires']??null)) $data['cert_expires']=$profile['cert_expires'];
             $data['vision'] = $profile['vision'];
             $data['encrypted'] = $profile['encrypted'];
             if (in_array($profile['xhttp_mode']??null,SubscriptionSpec::XHTTP_MODES,true)) $data['mode']=$profile['xhttp_mode'];
@@ -47,7 +58,8 @@ final class RealityCapability
         $body=@file_get_contents($file);
         if ($body==='') return ['required'=>true]; // Legacy positive marker.
         $data=json_decode((string)$body,true);
-        return is_bool($data['required']??null) ? $data : [];
+        if (isset($data['hop']) && @filemtime($file)<=time()-600) unset($data['hop']);
+        return (is_bool($data['required']??null) || isset($data['version'])) ? $data : [];
     }
 
     public static function resolve($node, array $item): array
@@ -69,6 +81,22 @@ final class RealityCapability
         return ['required'=>$report['required'],'parent'=>$parent];
     }
 
+    public static function targetIssues(array $i,array $r): array
+    {
+        $issues=[];
+        if (($i['security']??'')!=='reality') return [];
+        if (!empty($r['names']) && !in_array(strtolower($i['sni']??''),$r['names'],true)) $issues[]='SNI';
+        if (!empty($r['short_hashes']) && !in_array(hash('sha256',strtolower($i['shortId']??'')),$r['short_hashes'],true)) $issues[]='短 ID';
+        if (($r['target_tls']??'')==='failed') $issues[]='首个 SNI 的目标 TLS 探测失败';
+        if (isset($r['cert_expires'])) {
+            foreach ([1,3,7,14,30] as $days) if ($r['cert_expires']<=time()+86400*$days) {
+                $issues[]='目标证书将在 '.$days.' 天内到期';
+                break;
+            }
+        }
+        return $issues;
+    }
+
     public static function diagnose($node): array
     {
         $item=AppURI::normalizeItem(['type'=>'vless']+Tools::v2Array($node->server));
@@ -81,6 +109,8 @@ final class RealityCapability
         $result['VLESS 加密']=($enc!=='' && $enc!=='none')?'已配置':'未配置';
         $result['Vision']=($item['flow']==='xtls-rprx-vision')?'已配置':'未配置';
         if (isset($r['transport'])) {
+            if (isset($r['target_tls'])) $result['目标 TLS']=$r['target_tls']==='ok'?'通过':'失败';
+            if ($issues=self::targetIssues($item,$r)) $result['目标核对']=implode('、',$issues);
             $result['后端传输']=$r['transport'];
             $result['后端版本']=$r['version']??'未报告';
             if (isset($r['mode'])) $result['后端 XHTTP 模式']=$r['mode'];

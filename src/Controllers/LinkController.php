@@ -442,6 +442,7 @@ class LinkController extends BaseController
                 'Content-Disposition',
                 ' attachment; filename=' . $filename
             )
+            ->withHeader('X-Subscription-Spec', '2')
             ->withHeader(
                 'Subscription-Userinfo',
                 (' upload=' . $user->u

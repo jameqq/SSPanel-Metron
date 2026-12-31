@@ -488,6 +488,23 @@ class Node extends Model
     {
         $server = explode(';', $this->server);
         $opt = isset($server[1]) ? URL::parse_args($server[1]) : [];
+        $ports=$opt['mport']??$opt['ports']??'';
+        $status='';
+        if (isset($opt['port_hop_enable'])) {
+            $ports=str_replace([':', ' '],['-',''],$ports);
+            if ($opt['port_hop_enable']!=='1') {
+                $ports='';
+            } else {
+                $hop=\App\Utils\RealityCapability::read((int)$this->id)['hop']??[];
+                if (empty($hop['ready']) || $hop['ports']!==$ports || $hop['port']!==(int)($opt['port']??443)
+                    || !empty($opt['relayserver']) || !empty($opt['outside_port'])) {
+                    $status=isset($hop['ready'])?'跳跃未生效，使用单端口':'等待跳跃上报，使用单端口';
+                    $ports='';
+                } else {
+                    $status='跳跃已生效';
+                }
+            }
+        }
         return [
             'remark' => ($emoji ? Tools::addEmoji($this->name) : $this->name),
             'type' => 'hysteria2',
@@ -499,8 +516,9 @@ class Node extends Model
             'insecure' => filter_var($opt['insecure'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'obfs' => isset($opt['obfs']) ? $opt['obfs'] : '',
             'obfs_password' => isset($opt['obfs_password']) ? $opt['obfs_password'] : '',
-            'mport' => $opt['mport'] ?? $opt['ports'] ?? '',
-            'hop_interval' => (int) ($opt['hop_interval'] ?? 0),
+            'mport' => $ports,
+            '_hop_status' => $status,
+            'hop_interval' => $ports!=='' ? (int) ($opt['hop_interval'] ?? 0) : 0,
             'up_mbps' => isset($opt['upmbps']) ? (int) $opt['upmbps'] : 50,
             'down_mbps' => isset($opt['downmbps']) ? (int) $opt['downmbps'] : 200,
             'ech' => isset($opt['ech']) ? $opt['ech'] : '',

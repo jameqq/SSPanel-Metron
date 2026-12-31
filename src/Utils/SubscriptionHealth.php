@@ -15,8 +15,10 @@ final class SubscriptionHealth
         $user->passwd='test-only';
         $methods=[14=>'getTrojanItem',15=>'getV2RayItem',16=>'getHysteria2Item',17=>'getTuicItem',18=>'getAnyTlsItem',19=>'getNaiveItem'];
         $rows=[];
+        $issues=[];
         $counts=['total'=>0,'failed'=>0,'filtered'=>0,'waiting'=>0,'mismatch'=>0];
         foreach (Node::where('type',1)->whereIn('sort',array_keys($methods))->orderBy('id')->get() as $n) {
+            $last=[$counts['failed'],$counts['mismatch']];
             ++$counts['total'];
             $row=['id'=>(int)$n->id,'name'=>$n->name,'protocol'=>'—','meta'=>'—','sing'=>'—','uri'=>'—','status'=>[]];
             try {
@@ -37,6 +39,11 @@ final class SubscriptionHealth
                     }
                     if ($i['insecure']) $row['status'][]='未校验证书';
                     if (!empty($i['ech'])) $row['status'][]='ECH';
+                    if (!empty($item['_hop_status'])) {
+                        $row['status'][]=$item['_hop_status'];
+                        if (strpos($item['_hop_status'],'等待')===0) ++$counts['waiting'];
+                        if (strpos($item['_hop_status'],'跳跃未')===0) ++$counts['mismatch'];
+                    }
                     if ($n->sort==15) {
                         $r=RealityCapability::read((int)$n->id);
                         if (!isset($r['transport'])) {
@@ -45,7 +52,7 @@ final class SubscriptionHealth
                         } else {
                             $row['status'][]=$r['version']??'已上报';
                             $enc=trim($i['encryption']??'');
-                            $bad=[];
+                            $bad=RealityCapability::targetIssues($i,$r);
                             if ($r['transport']!==$i['net']) $bad[]='传输';
                             if (isset($r['mode']) && $r['mode']!==($i['mode']??'auto')) $bad[]='模式';
                             if ($r['encrypted']!==($enc!=='' && $enc!=='none')) $bad[]='加密';
@@ -62,8 +69,10 @@ final class SubscriptionHealth
                 $row['status'][]='配置生成异常';
                 ++$counts['failed'];
             }
+            if (isset($last) && ($last!==[$counts['failed'],$counts['mismatch']])) $issues[]=$row['id'].':'.implode('/',$row['status']);
             $rows[]=$row;
         }
+        $counts['issue_hash']=hash('sha256',implode(';',$issues));
         return ['counts'=>$counts,'rows'=>$rows];
     }
 
@@ -73,6 +82,7 @@ final class SubscriptionHealth
         foreach (['failed'=>'生成异常','mismatch'=>'后端不一致'] as $k=>$label) {
             if ($now[$k]!==($prev[$k]??0)) $alerts[]=$label.' '.$now[$k];
         }
+        if (!$alerts && !empty($prev['issue_hash']) && isset($now['issue_hash']) && $prev['issue_hash']!==$now['issue_hash']) $alerts[]='异常节点或原因变化，请查看订阅健康检查';
         if (($prev['total']??0)>=10 && $now['total']<$prev['total']*0.8) $alerts[]='显示节点从 '.$prev['total'].' 降至 '.$now['total'];
         return $alerts?'订阅巡检 · '.implode(' · ',$alerts):'';
     }

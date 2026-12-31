@@ -82,6 +82,20 @@ report(true,['xhttp_mode'=>'other','public_sha256'=>'invalid']+$profile,'invalid
 $r=\App\Utils\RealityCapability::read(42);
 expect(!isset($r['mode']) && !isset($r['version']) && !isset($r['digest']),'reject malformed metadata');
 \App\Utils\RealityCapability::invalidate(42);
+$h=new Node;
+$h->id=42;$h->name='test';
+$h->server='host.invalid;port=443|port_hop_enable=1|mport=25000-25010|hop_interval=15';
+$u=new User;$u->passwd='test';
+foreach ([null,false,true] as $ready) {
+    if ($ready!==null) \App\Utils\RealityCapability::report(42,null,null,'9.12.33','Hysteria2',['ready'=>$ready,'port'=>443,'ports'=>'25000-25010']);
+    $hy=$h->getHysteria2Item($u);
+    expect($hy['mport']===($ready?'25000-25010':'') && $hy['hop_interval']===($ready?15:0),'managed fallback');
+    foreach (['getShadowrocketURI','getV2RayNURI'] as $fn) expect((strpos(AppURI::$fn($hy),'mport=')!==false)===(bool)$ready,'URI gate');
+    expect(isset(AppURI::getClashMetaURI($hy)['ports'])===(bool)$ready && isset(AppURI::getSingBoxURI($hy)['server_ports'])===(bool)$ready,'client gate');
+}
+$h->server=str_replace('25010','25011',$h->server);
+expect(!$h->getHysteria2Item($u)['mport'],'changed range');
+\App\Utils\RealityCapability::invalidate(42);
 expect(\App\Utils\RealityCapability::read(42)===[],'expire on edit');
 unlink($base.'/src/Utils/RealityCapability.php');
 foreach (['src/Utils','src','storage/manager/reality','storage/manager','storage',''] as $d) rmdir($base.'/'.$d);

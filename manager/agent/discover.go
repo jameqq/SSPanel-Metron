@@ -261,8 +261,39 @@ func socketCounts(data map[string]any, raw string) {
 	}
 }
 
+func udpCounters(data map[string]any, snmp string) {
+	var keys []string
+	for _, line := range strings.Split(snmp, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "Udp:" {
+			continue
+		}
+		if keys == nil {
+			keys = fields
+			continue
+		}
+		if len(keys) != len(fields) {
+			return
+		}
+		for i, k := range keys {
+			if k == "InErrors" {
+				data["udp_in_errors"] = numeric(fields[i])
+			}
+			if k == "RcvbufErrors" {
+				data["udp_rcvbuf_errors"] = numeric(fields[i])
+			}
+		}
+		return
+	}
+}
+
 func metrics() map[string]any {
 	data := map[string]any{"os": runtime.GOOS, "arch": runtime.GOARCH, "agent": version}
+	udpCounters(data, content("/proc/net/snmp"))
+	data["nft_available"] = 0
+	if _, err := exec.LookPath("nft"); err == nil {
+		data["nft_available"] = 1
+	}
 	stat := strings.Fields(strings.Split(content("/proc/stat"), "\n")[0])
 	var total, idle, rx, tx, mem, available int64
 	for k, s := range stat {

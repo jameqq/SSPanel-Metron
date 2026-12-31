@@ -59,6 +59,18 @@ final class SubscriptionSpec
         if ($sort===16) {
             $ports=$o['mport']??$o['ports']??'';
             if ($ports!=='' && !self::ports($ports)) return '端口跳跃请填写 1–65535 范围，例如 443,10000-10100';
+            if (isset($o['port_hop_enable']) && !in_array($o['port_hop_enable'],['0','1'],true)) return '自动跳跃仅接受 0 或 1';
+            if (($o['port_hop_enable']??'')==='1') {
+                if (!empty($o['relayserver']) || !empty($o['outside_port'])) return '自动跳跃仅支持直连端口';
+                $ranges=[];
+                foreach (self::ports($ports) as [$a,$b]) {
+                    if ($a==$b && $a==($o['port']??443)) continue;
+                    if ($a<1024) return '自动跳跃端口须大于 1023';
+                    foreach ($ranges as [$x,$y]) if ($x<=$b && $y>=$a) return '跳跃端口重复';
+                    $ranges[]=[$a,$b];
+                }
+                if (!$ranges || count($ranges)>32 || strlen($ports)>384) return '自动跳跃需要 1–32 段端口';
+            }
             if (isset($o['hop_interval']) && (!$ports || !ctype_digit($o['hop_interval']) || $o['hop_interval']<5 || $o['hop_interval']>86400)) return '请先设置跳跃端口，间隔为 5–86400 秒';
             if (!in_array($o['obfs']??'',['','plain','salamander'],true)) return '当前后端仅支持 salamander 混淆或关闭混淆';
             foreach (['upmbps','downmbps'] as $k) if (isset($o[$k]) && !ctype_digit($o[$k])) return '带宽应为非负整数 Mbps';

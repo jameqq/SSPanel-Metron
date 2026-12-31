@@ -155,6 +155,8 @@ function card(p,h){
  if(maintenance(h))item(c,'p','维护至 '+date(h.maint_until)+'，暂停派发新任务','bm-warn');
  if(f.load1_x100!=null)item(c,'p','1 分钟负载 '+(f.load1_x100/100).toFixed(2)+' · '+f.cores+' 核'+(f.inode_pct==null?'':' · 文件索引占用 '+f.inode_pct+'%'));
  if(f.load5_x100!=null&&f.load15_x100!=null)item(c,'p','5 分钟负载 '+(f.load5_x100/100).toFixed(2)+' · 15 分钟负载 '+(f.load15_x100/100).toFixed(2));
+ if(f.nft_available!=null)item(c,'p','nft 工具 · '+(f.nft_available?'已安装':'未检测到'));
+ if(f.udp_in_errors!=null)item(c,'p','UDP 累计接收错误 '+f.udp_in_errors+' · 其中缓冲区不足 '+(f.udp_rcvbuf_errors??'—'));
  if(f.tcp_sockets!=null&&f.udp_sockets!=null)item(c,'p','系统套接字 · TCP '+f.tcp_sockets+' · UDP '+f.udp_sockets);
  if(f.available_mb!=null)item(c,'p','可用内存 '+f.available_mb+' / '+f.total_mb+' MiB · Swap '+f.swap_mb+' MiB · 剩余磁盘 '+(f.free_mb==null?'未知':(f.free_mb/1024).toFixed(1)+' GiB'));
  if(h.renew_on){

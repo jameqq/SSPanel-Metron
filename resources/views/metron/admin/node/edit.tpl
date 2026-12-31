@@ -103,7 +103,7 @@
 <button type="button" id="op-preview">检查并预览订阅</button>
 <small>使用演示账号，预览仅代表面板输出。请勿对外分享。</small>
 <pre id="op-result" role="status" hidden></pre></div></details>
-<script defer src="/assets/node457/editor.js?v=naive2"></script>
+<script defer src="/assets/node457/editor.js?v=hy233"></script>
 
 <div class="form-group form-group-label">
                                             <label class="floating-label" for="node_ip">节点 IP</label>
