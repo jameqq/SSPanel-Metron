@@ -27,6 +27,11 @@ expect($n->getMasqueItem($u)===[],'MASQUE reject invalid version');
 foreach ([2,3] as $v) {
     $n->server='example.org;port=18443|sni=example.org|version='.$v;
     $m=$n->getMasqueItem($u);
+    $ng=parse_url(A::smartURI($m,'v2rayng'));
+    expect(($ng['scheme']??'')==='masque' && !isset($ng['user']) && $ng['port']===18443,'MASQUE Android URI');
+    parse_str($ng['query'],$params);
+    expect($params['alpn']==='h'.$v && $params['sni']==='example.org' && !isset($params['publickey']),'MASQUE Android TLS');
+    expect(json_decode($params['headers'],true)===['Authorization'=>'Basic '.base64_encode($m['username'].':'.$m['passwd'])],'MASQUE Android auth');
     $uri=A::smartURI($m,'v2rayn');
     $record=json_decode(base64_decode(strtr(substr($uri,strlen('v2rayn://masque/')),'-_','+/')),true);
     expect($record['ConfigType']===14 && $record['Alpn']==='h'.$v && $record['Username']===$m['username'] && $record['Password']===$m['passwd'],'MASQUE v2rayN');

@@ -183,7 +183,7 @@ class LinkController extends BaseController
                     }
                     $content = self::$class($user, $query_value, $opts, $Rule);
                     if ($smart && $_ENV['subscribeLog']===true) {
-                        $count=preg_match_all('~^(?:vless|v2rayn|hysteria2|anytls|tuic|http[23]|naive\+(?:https|quic))://~m',base64_decode($content));
+                        $count=preg_match_all('~^(?:vless|v2rayn|masque|hysteria2|anytls|tuic|http[23]|naive\+(?:https|quic))://~m',base64_decode($content));
                         $subscribe_type=substr('5/'.$client.'/'.$count,0,20);
                     }
                     if ($content === null && $key === 'singbox' && $Rule['type'] === 'masque') {
@@ -1151,7 +1151,12 @@ class LinkController extends BaseController
                 if (strtotime($user->expire_in) < time()) break;
                 $types=\App\Utils\SubscriptionSpec::MIXED;
                 if ($Rule['_naive']) $types[]='naive';
-                if ($client==='v2rayn' && ($opts['masque']??'')!=='0') {
+                $ngMasque=$client==='v2rayng' && (
+                    preg_match('~\bv2rayng[/ ]v?(\d+\.\d+\.\d+)\b~i',$_SERVER['HTTP_USER_AGENT']??'',$match)
+                        ? version_compare($match[1],'2.4.0','>=')
+                        : ($opts['masque']??'')==='1'
+                );
+                if (($client==='v2rayn' || $ngMasque) && ($opts['masque']??'')!=='0') {
                     $Rule['_masque']=true;
                     $types[]='masque';
                 }

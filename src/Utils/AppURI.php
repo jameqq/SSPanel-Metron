@@ -156,6 +156,15 @@ class AppURI
     public static function smartURI(array $item,string $client): ?string
     {
         if ($item['type']==='masque') {
+            if ($client==='v2rayng') {
+                // URI userinfo activates WARP in v2rayNG. Use its JSON headers field for Basic auth.
+                $auth='Basic '.base64_encode($item['username'].':'.$item['passwd']);
+                $query=http_build_query([
+                    'sni'=>$item['sni'], 'alpn'=>$item['version']===2?'h2':'h3',
+                    'headers'=>json_encode(['Authorization'=>$auth],JSON_UNESCAPED_SLASHES)
+                ],'','&',PHP_QUERY_RFC3986);
+                return 'masque://'.self::uriHost($item['address']).':'.$item['port'].'?'.$query.'#'.rawurlencode($item['remark']);
+            }
             // Shadowrocket's key-based MASQUE profile cannot carry these Basic credentials.
             if ($client!=='v2rayn') return null;
             $record=['ConfigVersion'=>4,'ConfigType'=>14,'Remarks'=>$item['remark'],'Address'=>$item['address'],
