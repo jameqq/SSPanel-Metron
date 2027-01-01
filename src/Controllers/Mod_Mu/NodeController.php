@@ -109,7 +109,7 @@ class NodeController extends BaseController
             $custom = json_decode($node->custom_config);
             if (is_object($custom) && count((array) $custom)) {
                 $res['data']['custom_config'] = $custom;
-                if (!in_array($node->sort, [16, 17, 18, 19], true)) {
+                if (!in_array($node->sort, [16, 17, 18, 19, 20], true)) {
                     $res['data']['version'] = '2023.7';
                 }
             }

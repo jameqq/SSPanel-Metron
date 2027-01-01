@@ -129,7 +129,7 @@ class NodeController extends AdminController
             return 'custom_config 必须是有效的 JSON 对象，最多 60000 字节';
         }
         $node->custom_config = $raw === '' ? null : $raw;
-        if (!in_array($node->sort,[15,16,17,18,19],true)) return null;
+        if (!in_array($node->sort,[15,16,17,18,19,20],true)) return null;
         $parts = explode(';',$node->server);
         if (!$parts[0] || preg_match('/\s/',$parts[0])) return '请检查服务器地址';
         if ($node->sort===15 && count($parts)<3) return 'VLESS 需包含地址、端口、Alter ID';
@@ -139,8 +139,13 @@ class NodeController extends AdminController
         }
         if ($error=\App\Utils\SubscriptionSpec::error((int)$node->sort,$opts)) return $error;
         if (!empty($opts['ech']) && !\App\Utils\AppURI::clashEchOptions($opts['ech'])) return 'ECH 参数无效';
-        if ($node->sort===19) {
-            if (count($parts)>2 || array_diff(array_keys($opts), ['sni','port','relayserver','outside_port','transport'])) return '请检查 NaiveProxy 参数';
+        if ($node->sort===20) {
+            if (count($parts)!==2 || empty($opts['sni']) || empty($opts['port'])
+                || array_diff(array_keys($opts), ['sni','port','version','relayserver','outside_port'])
+                || !in_array($opts['version'] ?? '3', ['2','3'], true)) return 'MASQUE 需要 port、sni，version 可选 2 或 3';
+        }
+        if ($node->sort===19 || $node->sort===20) {
+            if ($node->sort===19 && (count($parts)>2 || array_diff(array_keys($opts), ['sni','port','relayserver','outside_port','transport']))) return '请检查 NaiveProxy 参数';
             if (!in_array($opts['transport'] ?? 'h2', ['h2','h3','dual'], true)) return '传输模式应为 h2、h3 或 dual';
             $validHost = static function($host) {
                 return filter_var($host,FILTER_VALIDATE_IP) || filter_var($host,FILTER_VALIDATE_DOMAIN,FILTER_FLAG_HOSTNAME);
@@ -178,7 +183,7 @@ class NodeController extends AdminController
             $saved=Node::find($id);
             if ($saved && (int)$saved->sort===$n->sort && $saved->server===$n->server) $n->id=$id;
         }
-        $methods = [15=>'getV2RayItem',16=>'getHysteria2Item',17=>'getTuicItem',18=>'getAnyTlsItem',19=>'getNaiveItem'];
+        $methods = [15=>'getV2RayItem',16=>'getHysteria2Item',17=>'getTuicItem',18=>'getAnyTlsItem',19=>'getNaiveItem',20=>'getMasqueItem'];
         if (!isset($methods[$n->sort])) return $response->withJson(['ret'=>0,'msg'=>'请选择支持的协议']);
         if ($error = $this->configError($n,$request)) return $response->withJson(['ret'=>0,'msg'=>$error]);
         $user = new \App\Models\User();
@@ -186,6 +191,9 @@ class NodeController extends AdminController
         $user->passwd = 'DEMO';
         $item = $n->{$methods[$n->sort]}($user);
         if (!empty($item['obfs_password'])) $item['obfs_password']='DEMO';
+        if ($n->sort===20) {
+            return $response->withHeader('Cache-Control','private, no-store')->withJson(['ret'=>1,'preview'=>['sing-box 1.15'=>\App\Utils\AppURI::masqueEndpoint($item)]]);
+        }
         if ($n->sort===19) {
             $preview=[];
             foreach ($n->getNaiveItems($user) as $line) {
@@ -719,6 +727,9 @@ class NodeController extends AdminController
                     break;
                 case 17:
                     $sort = 'Tuic';
+                    break;
+                case 20:
+                    $sort = 'MASQUE';
                     break;
                 case 19:
                     $sort = 'NaiveProxy';

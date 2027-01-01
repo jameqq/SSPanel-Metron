@@ -786,7 +786,7 @@ class VueController extends BaseController
                 $array_node['online'] = -1;
             }
 
-            if (in_array($node->getStatusSourceNode()->sort, array(0, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19))) {
+            if (in_array($node->getStatusSourceNode()->sort, array(0, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20))) {
                 $array_node['online_user'] = $node->getOnlineUserCount();
             } else {
                 $array_node['online_user'] = -1;

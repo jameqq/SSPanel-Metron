@@ -186,6 +186,10 @@ class LinkController extends BaseController
                         $count=preg_match_all('~^(?:vless|v2rayn|hysteria2|anytls|tuic|http[23]|naive\+(?:https|quic))://~m',base64_decode($content));
                         $subscribe_type=substr('5/'.$client.'/'.$count,0,20);
                     }
+                    if ($content === null && $key === 'singbox' && $Rule['type'] === 'masque') {
+                        return $response->withStatus(404)->withHeader('Cache-Control', 'private, no-store')
+                            ->withJson(['msg'=>'当前没有可用的 MASQUE 节点']);
+                    }
                     if ($content === null && $Rule['type'] === 'naive' && in_array($key, ['singbox','clashmeta'], true)) {
                         return $response->withStatus(404)->withHeader('Cache-Control', 'private, no-store')
                             ->withJson(['msg'=>'当前没有可用的 NaiveProxy 节点']);
@@ -494,6 +498,7 @@ class LinkController extends BaseController
             'ssd' => '?ssd=1',
             'anxray'=> '?anxray=1',
             'singbox' => '?singbox=1',
+            'masque' => '?singbox=1&type=masque&masque=1',
             'naive' => '?singbox=1&type=naive&naive=1',
             'naive_meta' => '?clashmeta=1&type=naive&naive=1',
             'naive_all' => '?singbox=1&naive=1',
@@ -957,11 +962,22 @@ class LinkController extends BaseController
             "type" => "urltest",
             "outbounds" => []
         ];
+        $masque = $Rule['type'] === 'masque';
+        if ($masque) {
+            if (($opts['masque'] ?? '') !== '1' || strtotime($user->expire_in) < time()) return null;
+            $Rule['_masque'] = true;
+            $config = [
+                'inbounds'=>[['type'=>'mixed','listen'=>'127.0.0.1','listen_port'=>2080]],
+                'endpoints'=>[], 'route'=>['final'=>'节点选择'],
+            ];
+            $selector['outbounds'] = [];
+        }
         $Rule['_naive'] = ($opts['naive'] ?? '') === '1';
         $outbounds[] = &$selector;
         $items = URL::getNew_AllItems($user, $Rule);
         foreach ($items as $item) {
-            $Proxy = AppURI::getSingBoxURI($item);
+            if ($masque && $item['type'] !== 'masque') continue;
+            $Proxy = $masque ? AppURI::masqueEndpoint($item) : AppURI::getSingBoxURI($item);
             if ($Proxy !== null) {
                 $tag = $Proxy['tag'];
                 $suffix = 2;
@@ -969,17 +985,22 @@ class LinkController extends BaseController
                     $tag = $Proxy['tag'] . ' (' . $suffix++ . ')';
                 }
                 $Proxy['tag'] = $tag;
-                $outbounds[] = $Proxy;
+                if ($masque) {
+                    $config['endpoints'][] = $Proxy;
+                    if (!$selector['outbounds']) $selector['default'] = $tag;
+                } else {
+                    $outbounds[] = $Proxy;
+                }
                 $selector['outbounds'][] = $tag;
                 $urltest['outbounds'][] = $tag;
             }
         }
         $outbounds[] = [ "tag" => "direct", "type" => "direct" ];
         if (count($urltest['outbounds']) === 0) {
-            if ($Rule['_naive'] && $Rule['type'] === 'naive') return null;
+            if ($masque || ($Rule['_naive'] && $Rule['type'] === 'naive')) return null;
             $selector['default'] = 'direct';
             $selector['outbounds'] = ['direct'];
-        } else {
+        } elseif (!$masque) {
             $outbounds[] = $urltest;
         }
         $config['outbounds'] = $outbounds;
@@ -1130,6 +1151,10 @@ class LinkController extends BaseController
                 if (strtotime($user->expire_in) < time()) break;
                 $types=\App\Utils\SubscriptionSpec::MIXED;
                 if ($Rule['_naive']) $types[]='naive';
+                if ($client==='v2rayn' && ($opts['masque']??'')!=='0') {
+                    $Rule['_masque']=true;
+                    $types[]='masque';
+                }
                 foreach ($types as $type) {
                     if ($client==='fancyss-lite' && $type==='tuic') continue;
                     if ($client==='v2rayng' && in_array($type,['anytls','tuic'],true)) continue;

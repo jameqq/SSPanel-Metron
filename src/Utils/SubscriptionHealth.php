@@ -13,7 +13,7 @@ final class SubscriptionHealth
         $user=new User();
         $user->uuid='00000000-0000-4000-8000-000000000042';
         $user->passwd='test-only';
-        $methods=[14=>'getTrojanItem',15=>'getV2RayItem',16=>'getHysteria2Item',17=>'getTuicItem',18=>'getAnyTlsItem',19=>'getNaiveItem'];
+        $methods=[14=>'getTrojanItem',15=>'getV2RayItem',16=>'getHysteria2Item',17=>'getTuicItem',18=>'getAnyTlsItem',19=>'getNaiveItem',20=>'getMasqueItem'];
         $rows=[];
         $issues=[];
         $counts=['total'=>0,'failed'=>0,'filtered'=>0,'waiting'=>0,'mismatch'=>0];
@@ -24,6 +24,12 @@ final class SubscriptionHealth
             try {
                 $items=$n->sort==19?$n->getNaiveItems($user):[$n->{$methods[$n->sort]}($user)];
                 foreach ($items as $item) {
+                    if ($n->sort==20) {
+                        $row['protocol']='MASQUE';
+                        if (!$item || !AppURI::masqueEndpoint($item)['tls']['enabled']) throw new \RuntimeException();
+                        $row['sing']='1.15 专用';
+                        continue;
+                    }
                     $i=AppURI::normalizeItem($item);
                     $row['protocol']=$i['type'].($n->sort==15?' / '.$i['net']:'');
                     $meta=AppURI::getClashMetaURI($item);

@@ -116,6 +116,16 @@ class AppURI
         return strpos($host, ':') !== false ? '[' . $host . ']' : $host;
     }
 
+    public static function masqueEndpoint(array $item): array
+    {
+        return [
+            'type'=>'masque-client', 'tag'=>$item['remark'], 'server'=>$item['address'],
+            'server_port'=>$item['port'], 'version'=>$item['version'], 'disable_version_fallback'=>true,
+            'username'=>$item['username'], 'password'=>$item['passwd'], 'mtu'=>1280,
+            'tls'=>['enabled'=>true, 'server_name'=>$item['sni']],
+        ];
+    }
+
     public static function getNaiveURI(array $item)
     {
         $url = 'naive+' . $item['protocol'] . '://' . $item['username'] . ':' . $item['passwd'] . '@'
@@ -145,6 +155,16 @@ class AppURI
 
     public static function smartURI(array $item,string $client): ?string
     {
+        if ($item['type']==='masque') {
+            // Shadowrocket's key-based MASQUE profile cannot carry these Basic credentials.
+            if ($client!=='v2rayn') return null;
+            $record=['ConfigVersion'=>4,'ConfigType'=>14,'Remarks'=>$item['remark'],'Address'=>$item['address'],
+                'Port'=>(int)$item['port'],'Username'=>$item['username'],'Password'=>$item['passwd'],
+                'StreamSecurity'=>'tls','Sni'=>$item['sni'],'AllowInsecure'=>'false',
+                'Alpn'=>$item['version']===2?'h2':'h3'];
+            $json=json_encode($record,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE);
+            return $json===false?null:'v2rayn://masque/'.rtrim(strtr(base64_encode($json),'+/','-_'),'=');
+        }
         if ($item['type']==='naive') {
             if ($client==='shadowrocket') return self::getShadowrocketURI($item);
             return in_array($client,SubscriptionSpec::NAIVE_CLIENTS,true)?self::getNaiveURI($item):null;

@@ -18,6 +18,20 @@ expect(count(\App\Utils\RealityCapability::targetIssues(['security'=>'reality','
 $n=new Node;
 $n->name='Test';$n->node_class=1;$n->id=0;
 $u=new User;$u->passwd='test';
+$n->server='example.org;port=18443|sni=example.org|version=3';
+$masque=A::masqueEndpoint($n->getMasqueItem($u));
+expect($masque['type']==='masque-client' && $masque['version']===3 && $masque['server_port']===18443 && $masque['tls']===['enabled'=>true,'server_name'=>'example.org'],'MASQUE TLS');
+expect($masque['password']===hash_hmac('sha256','metron/masque/password',$u->getUuid()) && strlen($masque['username'])===24,'MASQUE credentials');
+$n->server='example.org;port=18443|version=1|sni=example.org';
+expect($n->getMasqueItem($u)===[],'MASQUE reject invalid version');
+foreach ([2,3] as $v) {
+    $n->server='example.org;port=18443|sni=example.org|version='.$v;
+    $m=$n->getMasqueItem($u);
+    $uri=A::smartURI($m,'v2rayn');
+    $record=json_decode(base64_decode(strtr(substr($uri,strlen('v2rayn://masque/')),'-_','+/')),true);
+    expect($record['ConfigType']===14 && $record['Alpn']==='h'.$v && $record['Username']===$m['username'] && $record['Password']===$m['passwd'],'MASQUE v2rayN');
+    expect(A::smartURI($m,'generic')===null && A::smartURI($m,'passwall')===null && A::smartURI($m,'shadowrocket')===null,'MASQUE client guard');
+}
 $n->server='origin.invalid;port=443|obfs=salamander|obfs_password=demo|mport=440-460,500|hop_interval=15|sni=test.invalid';
 $i=$n->getHysteria2Item($u);
 $m=A::getClashMetaURI($i);$s=A::getSingBoxURI($i);

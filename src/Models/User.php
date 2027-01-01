@@ -360,7 +360,7 @@ class User extends Model
             }
             $db->table('ops_target')->where('user_id',$this->id)->delete();
             $db->statement('INSERT INTO ops_target (node_id,user_id,changed)
-                SELECT id,?,? FROM ss_node WHERE sort IN (1,11,14,15,16,17,18,19)
+                SELECT id,?,? FROM ss_node WHERE sort IN (1,11,14,15,16,17,18,19,20)
                 AND node_heartbeat>? AND COALESCE(parent_node_id,0)=0 AND type=1
                 AND ((node_class<=? AND (node_group=0 OR node_group=?)) OR ?=1)',
                 [$this->id,time(),time()-300,$this->class,$this->node_group,(int)$this->is_admin]);

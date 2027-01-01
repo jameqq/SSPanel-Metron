@@ -4,8 +4,8 @@ const labels={port_hop_enable:'自动跳跃（1 开启，0 关闭，留空手动
 function load(){
  grid.replaceChildren();out.hidden=true;
  const v=+sort.value,tcp=v===15,parts=server.value.split(';'),first=tcp?5:1;
- const supported=v>=15&&v<=19;
- $('op-guide').textContent=v===19?'NaiveProxy · H2 使用 TCP，H3 使用 UDP，双协议需同时放行。默认端口 443，强制证书校验。使用 IP 或中转时填写证书域名。':supported?'保留原地址中的其他参数。多项参数使用 | 分隔。':'结构化编辑支持 VLESS、Hysteria2、TUIC、AnyTLS 和 NaiveProxy。';
+ const supported=v>=15&&v<=20;
+ $('op-guide').textContent=v===20?'MASQUE · sing-box 1.15。填写端口和证书域名。version=3 使用 UDP，2 使用 TCP。MTU 1280。':v===19?'NaiveProxy · H2 使用 TCP，H3 使用 UDP，双协议需同时放行。默认端口 443，强制证书校验。使用 IP 或中转时填写证书域名。':supported?'保留原地址中的其他参数。多项参数使用 | 分隔。':'结构化编辑支持 VLESS、Hysteria2、TUIC、AnyTLS 和 NaiveProxy。';
  $('op-preview').disabled=!supported;if(!supported)return;
  function field(title,value,set,mode=false){
  const l=document.createElement('label'),i=document.createElement(mode?'select':'input');
@@ -27,11 +27,11 @@ function load(){
  }
  field('服务器',parts[0],x=>parts[0]=x);
  if(tcp){field('端口',parts[1]||443,x=>parts[1]=x);field('传输协议',parts[3]||'tcp',x=>parts[3]=x);field('TLS / 伪装',parts[4]||'none',x=>parts[4]=x)}
- const keys=v===19?'port transport':tcp?'host path mode extra servicename security flow publicKey shortId fp encryption':'port insecure '+(v===16?'obfs obfs_password upmbps downmbps port_hop_enable mport hop_interval':v===17?'congestion_control udp_relay_mode zero_rtt_handshake':'');
- for(const k of (keys+(v===19?' sni relayserver outside_port':' sni alpn ech relayserver outside_port')).split(' ').filter(Boolean)){
+ const keys=v===20?'port version':v===19?'port transport':tcp?'host path mode extra servicename security flow publicKey shortId fp encryption':'port insecure '+(v===16?'obfs obfs_password upmbps downmbps port_hop_enable mport hop_interval':v===17?'congestion_control udp_relay_mode zero_rtt_handshake':'');
+ for(const k of (keys+(v>=19?' sni relayserver outside_port':' sni alpn ech relayserver outside_port')).split(' ').filter(Boolean)){
  let idx=first,val='';
  for(let j=first;j<parts.length;j++)for(const kv of parts[j].split('|'))if(kv.startsWith(k+'=')){idx=j;val=kv.slice(k.length+1)}
- field(labels[k],val,x=>{
+ field(k==='version'?'HTTP 版本（2 或 3）':labels[k],val,x=>{
  const opts=(parts[idx]||'').split('|').filter(y=>y&&!y.startsWith(k+'='));
  if(x)opts.push(k+'='+x);parts[idx]=opts.join('|');
  },k==='transport');

@@ -478,7 +478,7 @@ class MetronController extends BaseController
             $res = ['ret' => 0, 'msg' => '权限不足'];
             return $response->getBody()->write(json_encode($res));
         }
-        if (in_array((int) $node->sort, [11, 12, 14, 15, 16, 17, 18, 19], true) && !$user->is_admin
+        if (in_array((int) $node->sort, [11, 12, 14, 15, 16, 17, 18, 19, 20], true) && !$user->is_admin
             && ((int) $node->type !== 1 || ($node->node_group != 0 && $user->node_group != $node->node_group))) {
             return $response->getBody()->write(json_encode(['ret' => 0, 'msg' => '权限不足']));
         }
@@ -576,6 +576,11 @@ class MetronController extends BaseController
                     'url' => \App\Utils\AppURI::getV2RayNURI($info),
                 ];
                 break;
+            case '20':
+                $info = $node->getMasqueItem($user);
+                if (!$info) return $response->withJson(['ret'=>0,'msg'=>'MASQUE 节点配置无效']);
+                $res = ['ret'=>1,'sort'=>20,'info'=>$info,'url'=>json_encode(\App\Utils\AppURI::masqueEndpoint($info), JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE)];
+                break;
             case '19':
                 $items = $node->getNaiveItems($user);
                 $info = $items[0];
@@ -598,7 +603,7 @@ class MetronController extends BaseController
                 break;
         }
 
-        if (in_array((int) $node->sort, [11, 12, 14, 15, 16, 17, 18, 19], true)) {
+        if (in_array((int) $node->sort, [11, 12, 14, 15, 16, 17, 18, 19, 20], true)) {
             return $response->withHeader('Cache-Control', 'private, no-store')->withJson($res);
         }
         return $response->getBody()->write(json_encode($res));

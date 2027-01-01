@@ -110,7 +110,7 @@ class NodeController extends UserController
             $status_node = $node->getStatusSourceNode();
             if (isset($onlineLogs[$status_node->id])) {
                 $log = $onlineLogs[$status_node->id];
-                if (in_array($status_node->sort, array(0, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19))) {
+                if (in_array($status_node->sort, array(0, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20))) {
                     $array_node['online_user'] = $log['online_user'];
                 } else {
                     $array_node['online_user'] = -1;
@@ -121,7 +121,7 @@ class NodeController extends UserController
             // 0: new node; -1: offline; 1: online
             $node_heartbeat = $status_node->node_heartbeat + 300;
             $array_node['online'] = -1;
-            if (!in_array($status_node->sort, array(0, 1, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19)) || $node_heartbeat == 300) {
+            if (!in_array($status_node->sort, array(0, 1, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)) || $node_heartbeat == 300) {
                 $array_node['online'] = 0;
             } elseif ($node_heartbeat > time()) {
                 $array_node['online'] = 1;
@@ -252,6 +252,7 @@ class NodeController extends UserController
             case 15:
             case 16:
             case 17:
+            case 20:
             case 19:
             case 18:
                 if ((($user->class >= $node->node_class && ($user->node_group == $node->node_group || $node->node_group == 0)) || $user->is_admin) && ($node->node_bandwidth_limit == 0 || $node->node_bandwidth < $node->node_bandwidth_limit)) {

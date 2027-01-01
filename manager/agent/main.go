@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const version = "1.4.1"
+const version = "1.5.0"
 
 var home = "/var/lib/metron-agent"
 var errSafe = errors.New("safety check failed")
@@ -267,7 +267,20 @@ func (a *agent) cycle() (bool, error) {
 	if e := readJSON(filepath.Join(home, "last"), &last); e != nil && !os.IsNotExist(e) {
 		return false, e
 	}
-	out, e := a.call(map[string]any{"writable": a.Writable, "instances": inventory(list), "info": metrics(), "completed": last})
+	info := metrics()
+	masque, naive, stopped := 0, 0, 0
+	for _, instance := range list {
+		if !instance.Safe {
+			continue
+		}
+		masque += instance.MasqueNodes
+		naive += instance.NaiveNodes
+		if !instance.Running {
+			stopped += instance.MasqueNodes + instance.NaiveNodes
+		}
+	}
+	info["masque_nodes"], info["naive_nodes"], info["tunnel_stopped"] = masque, naive, stopped
+	out, e := a.call(map[string]any{"writable": a.Writable, "instances": inventory(list), "info": info, "completed": last})
 	if e != nil || out.Job == nil {
 		return out.Fast, e
 	}

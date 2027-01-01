@@ -18,6 +18,7 @@ import (
 )
 
 type Instance struct {
+	MasqueNodes, NaiveNodes                                                    int
 	Settings, Queue                                                            string
 	Ref, Kind, Version                                                         string
 	Nodes                                                                      []int
@@ -47,7 +48,8 @@ var run = execute
 var legal = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$`)
 var ver = regexp.MustCompile(`(?i)\bV?\.?[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-z0-9.-]+)?`)
 
-func nodes(path, panel string) ([]int, bool) {
+func (i *Instance) readNodes(path, panel string) ([]int, bool) {
+	i.MasqueNodes, i.NaiveNodes = 0, 0
 	b, e := os.ReadFile(path)
 	if e != nil || len(b) > 4<<20 {
 		return nil, false
@@ -56,6 +58,7 @@ func nodes(path, panel string) ([]int, bool) {
 		Nodes []struct {
 			PanelType string `yaml:"PanelType"`
 			API       struct {
+				Type string `yaml:"NodeType"`
 				Host string `yaml:"ApiHost"`
 				ID   int    `yaml:"NodeID"`
 			} `yaml:"ApiConfig"`
@@ -70,6 +73,12 @@ func nodes(path, panel string) ([]int, bool) {
 		if !strings.EqualFold(n.PanelType, "SSpanel") || strings.TrimRight(n.API.Host, "/") != panel || n.API.ID <= 0 {
 			safe = false
 			continue
+		}
+		switch strings.ToLower(n.API.Type) {
+		case "masque":
+			i.MasqueNodes++
+		case "naive", "naiveproxy":
+			i.NaiveNodes++
 		}
 		ids = append(ids, n.API.ID)
 	}
@@ -99,7 +108,7 @@ func discover(panel string) []Instance {
 			continue
 		}
 		i := Instance{Ref: "shell:" + unit, Kind: "shell", Unit: unit, Binary: match[1], Config: match[2], Running: words[2] == "active"}
-		i.Nodes, i.Safe = nodes(i.Config, panel)
+		i.Nodes, i.Safe = i.readNodes(i.Config, panel)
 		env, _ := run("systemctl", "show", "--value", "--property=Environment", unit)
 		for _, v := range strings.Fields(env) {
 			if strings.HasPrefix(v, "XRAYR_TRAFFIC_DIR=") {
@@ -201,7 +210,7 @@ func inspect(name, panel string) (Instance, bool) {
 	if i.Compose == "docker-compose.yml" && filepath.IsAbs(dir) {
 		i.Compose = filepath.Join(dir, i.Compose)
 	}
-	i.Nodes, i.Safe = nodes(i.Config, panel)
+	i.Nodes, i.Safe = i.readNodes(i.Config, panel)
 	i.Safe = i.Safe && durable && legal.MatchString(i.Project) && legal.MatchString(i.Service) && filepath.IsAbs(i.Compose) && !strings.Contains(i.Compose, ",") && filepath.Dir(i.Compose) == dir
 	if i.Safe {
 		if _, err := run("docker", "compose", "version"); err != nil {

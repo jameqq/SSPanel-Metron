@@ -100,7 +100,7 @@ class Job extends Command
         ini_set('memory_limit', '-1');
 
         // 重置节点流量
-        Node::whereIn('sort', [0, 1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])
+        Node::whereIn('sort', [0, 1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20])
             ->whereBetween('bandwidthlimit_resetday', [(int) date('j'), date('j') === date('t') ? 31 : (int) date('j')])
             ->where('node_bandwidth', '>', 0)
             ->update(['node_bandwidth' => 0]);

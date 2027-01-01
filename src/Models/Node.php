@@ -546,6 +546,21 @@ class Node extends Model
         ];
     }
 
+    public function getMasqueItem(User $user, bool $emoji = false): array
+    {
+        $parts = explode(';', $this->server, 2);
+        $opts = URL::parse_args($parts[1] ?? '');
+        $uuid = $user->getUuid();
+        if (!$uuid || empty($opts['port']) || empty($opts['sni']) || !in_array($opts['version'] ?? '3', ['2','3'], true)) return [];
+        return [
+            'type'=>'masque', 'remark'=>$emoji ? Tools::addEmoji($this->name) : $this->name,
+            'address'=>$opts['relayserver'] ?? $parts[0], 'port'=>(int)($opts['outside_port'] ?? $opts['port']),
+            'sni'=>$opts['sni'], 'version'=>(int)($opts['version'] ?? 3),
+            'username'=>substr(hash_hmac('sha256','metron/masque/name',$uuid),0,24),
+            'passwd'=>hash_hmac('sha256','metron/masque/password',$uuid),
+        ];
+    }
+
     public function getNaiveItem(User $user, bool $emoji = false): array
     {
         return $this->getNaiveItems($user, $emoji)[0];

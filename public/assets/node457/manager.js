@@ -158,6 +158,7 @@ function card(p,h){
  if(f.nft_available!=null)item(c,'p','nft 工具 · '+(f.nft_available?'已安装':'未检测到'));
  if(f.udp_in_errors!=null)item(c,'p','UDP 累计接收错误 '+f.udp_in_errors+' · 其中缓冲区不足 '+(f.udp_rcvbuf_errors??'—'));
  if(f.tcp_sockets!=null&&f.udp_sockets!=null)item(c,'p','系统套接字 · TCP '+f.tcp_sockets+' · UDP '+f.udp_sockets);
+ if(f.masque_nodes||f.naive_nodes)item(c,'p','配置节点 · MASQUE '+f.masque_nodes+' · NaiveProxy '+f.naive_nodes+' · 所属实例未运行 '+f.tunnel_stopped);
  if(f.available_mb!=null)item(c,'p','可用内存 '+f.available_mb+' / '+f.total_mb+' MiB · Swap '+f.swap_mb+' MiB · 剩余磁盘 '+(f.free_mb==null?'未知':(f.free_mb/1024).toFixed(1)+' GiB'));
  if(h.renew_on){
   const days=Math.floor((Date.parse(h.renew_on)-Math.floor((d.time+28800)/86400)*86400000)/86400000);

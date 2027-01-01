@@ -39,6 +39,7 @@
                                                                 <i class="metron-surfboard text-white"></i>&nbsp;&nbsp;SingBox 订阅&nbsp;&nbsp;</button>
                                                             <div class="dropdown-menu">
                                                                 <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo["singbox"]}">复制 SingBox 订阅</button>
+                                                                <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['masque']|escape:'html'}">复制 MASQUE 专用订阅（sing-box 1.15 测试版）</button>
                                                                 <div class="dropdown-divider">
                                                                 </div>
                                                                 <button type="button" class="dropdown-item" href="##" onclick="importSublink('singbox')">一键导入 SingBox</button>

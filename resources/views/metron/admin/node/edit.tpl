@@ -103,7 +103,7 @@
 <button type="button" id="op-preview" data-id="{$node->id}">检查并预览订阅</button>
 <small>使用演示账号，预览仅代表面板输出。请勿对外分享。</small>
 <pre id="op-result" role="status" hidden></pre></div></details>
-<script defer src="/assets/node457/editor.js?v=smart3"></script>
+<script defer src="/assets/node457/editor.js?v=masque1"></script>
 
 <div class="form-group form-group-label">
                                             <label class="floating-label" for="node_ip">节点 IP</label>
@@ -258,6 +258,7 @@
                                                     <option value="17" {if $node->sort==17}selected{/if}>Tuic</option>
                                                     <option value="18" {if $node->sort==18}selected{/if}>AnyTLS</option>
                                                     <option value="19" {if $node->sort==19}selected{/if}>NaiveProxy</option>
+                                                    <option value="20" {if $node->sort==20}selected{/if}>MASQUE · sing-box 1.15</option>
                                                 </select>
                                             </div>
                                         </div>
