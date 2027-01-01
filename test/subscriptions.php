@@ -35,8 +35,12 @@ expect(S::client('fancyss','fancyss/mtk/lite/3')==='fancyss-lite' && A::smartURI
 $nitem=['type'=>'naive','address'=>'example.invalid','port'=>443,'sni'=>'example.invalid','username'=>'user','passwd'=>'demo','remark'=>'Test'];
 foreach (['https','quic'] as $protocol) {
     $nitem['protocol']=$protocol;
-    expect(A::getShadowrocketURI($nitem)===A::getNaiveURI($nitem),'Shadowrocket list '.$protocol);
-    foreach (['v2rayn','fancyss','passwall','shadowrocket'] as $client) expect(A::smartURI($nitem,$client)==='naive+'.$protocol.'://user:demo@example.invalid:443#Test','naive '.$client);
+    $scheme=$protocol==='quic'?'http3':'http2';
+    $link=A::smartURI($nitem,'shadowrocket');
+    expect($link===A::getShadowrocketURI($nitem) && strpos($link,$scheme.'://'.base64_encode('user:demo@example.invalid:443').'?')===0,'Shadowrocket list '.$protocol);
+    parse_str(parse_url($link,PHP_URL_QUERY),$params);
+    expect($params['peer']==='example.invalid' && $params['padding']==='1' && $params['alpn']===($protocol==='quic'?'h3':'h2,http/1.1'),'Shadowrocket Naive parameters');
+    foreach (['v2rayn','fancyss','passwall'] as $client) expect(A::smartURI($nitem,$client)==='naive+'.$protocol.'://user:demo@example.invalid:443#Test','naive '.$client);
     foreach (['v2rayng','generic','v2rayn-uri','fancyss-lite'] as $client) expect(A::smartURI($nitem,$client)===null,'excluded '.$client);
 }
 $native=A::smartURI($i,'v2rayn');

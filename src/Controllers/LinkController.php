@@ -183,7 +183,7 @@ class LinkController extends BaseController
                     }
                     $content = self::$class($user, $query_value, $opts, $Rule);
                     if ($smart && $_ENV['subscribeLog']===true) {
-                        $count=preg_match_all('~^(?:vless|v2rayn|hysteria2|anytls|tuic|naive\+(?:https|quic))://~m',base64_decode($content));
+                        $count=preg_match_all('~^(?:vless|v2rayn|hysteria2|anytls|tuic|http[23]|naive\+(?:https|quic))://~m',base64_decode($content));
                         $subscribe_type=substr('5/'.$client.'/'.$count,0,20);
                     }
                     if ($content === null && $Rule['type'] === 'naive' && in_array($key, ['singbox','clashmeta'], true)) {

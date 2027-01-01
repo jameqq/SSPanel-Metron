@@ -146,6 +146,7 @@ class AppURI
     public static function smartURI(array $item,string $client): ?string
     {
         if ($item['type']==='naive') {
+            if ($client==='shadowrocket') return self::getShadowrocketURI($item);
             return in_array($client,SubscriptionSpec::NAIVE_CLIENTS,true)?self::getNaiveURI($item):null;
         }
         if (!in_array($item['type'],SubscriptionSpec::MIXED,true)) return null;
@@ -898,7 +899,13 @@ class AppURI
 
     public static function getShadowrocketURI(array $item)
     {
-        if (($item['type'] ?? '') === 'naive') return self::getNaiveURI($item);
+        if (($item['type'] ?? '') === 'naive') {
+            $h3 = $item['protocol'] === 'quic';
+            $auth = $item['username'] . ':' . $item['passwd'] . '@' . self::uriHost($item['address']) . ':' . $item['port'];
+            return ($h3 ? 'http3://' : 'http2://') . base64_encode($auth)
+                . '?peer=' . rawurlencode($item['sni']) . '&alpn=' . ($h3 ? 'h3' : 'h2,http/1.1')
+                . '&padding=1#' . rawurlencode($item['remark']);
+        }
         $item = self::normalizeItem($item);
         if (in_array($item['type'], ['vless', 'trojan', 'hysteria2', 'tuic', 'anytls'], true)) {
             return self::getV2RayNURI($item);

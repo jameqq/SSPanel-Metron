@@ -87,4 +87,4 @@ python3 test/check-clients.py --mihomo /path/to/mihomo --sing-box /path/to/sing-
 
 ClashMeta 使用独立的 `?clashmeta=1`。旧 `?clash=1` 请求若标明 Mihomo 或 Clash.Meta，也走 Meta 模板。ClashMeta 默认不包含 NaiveProxy。
 
-`sub=5` 仅对 v2rayN 增强、Shadowrocket、Fancyss Full 和 PassWall 追加有权限的 NaiveProxy 节点。h2 和 h3 分别生成 naive+https 和 naive+quic，dual 同时返回两项。可追加 `&naive=0` 关闭。路由器使用自定义 UA 时可追加 `&client=fancyss`、`&client=fancyss-lite` 或 `&client=passwall`。HY2 使用标准链接并在启用跳跃时传递 mport 和 hop-interval，实际支持取决于插件版本。
+`sub=5` 仅对 v2rayN 增强、Shadowrocket、Fancyss Full 和 PassWall 追加有权限的 NaiveProxy 节点。Shadowrocket 的两个入口使用 http2 和 http3 链接，启用 padding，其他客户端使用 naive+https 和 naive+quic。dual 同时返回两项。可追加 `&naive=0` 关闭。路由器使用自定义 UA 时可追加 `&client=fancyss`、`&client=fancyss-lite` 或 `&client=passwall`。HY2 使用标准链接并在启用跳跃时传递 mport 和 hop-interval，实际支持取决于插件版本。
