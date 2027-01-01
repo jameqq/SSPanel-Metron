@@ -143,6 +143,30 @@ class AppURI
         return $item;
     }
 
+    public static function smartURI(array $item,string $client): ?string
+    {
+        if (!in_array($item['type'],SubscriptionSpec::MIXED,true)) return null;
+        if ($client==='v2rayng' && in_array($item['type'],['anytls','tuic'],true)) return null;
+        if ($client==='shadowrocket') return self::getShadowrocketURI($item);
+        if ($client!=='v2rayn' || $item['type']!=='hysteria2') return self::getV2RayNURI($item);
+
+        // v2rayN 8.0.6 accepts native records alongside standard URIs. Only export HY2 fields.
+        $i=self::normalizeItem($item);
+        if (!in_array($i['obfs']??'',['','salamander'],true)) return self::getV2RayNURI($i);
+        $extra=['UpMbps'=>(int)$i['up_mbps'],'DownMbps'=>(int)$i['down_mbps']];
+        if (!empty($i['mport'])) {
+            $extra['Ports']=str_replace([':', ' '],['-',''],$i['mport']);
+            if (!empty($i['hop_interval'])) $extra['HopInterval']=(string)$i['hop_interval'];
+        }
+        if (!empty($i['obfs'])) $extra['SalamanderPass']=$i['obfs_password'];
+        $record=['ConfigVersion'=>4,'ConfigType'=>7,'Remarks'=>$i['remark'],'Address'=>$i['address'],
+            'Port'=>(int)$i['port'],'Password'=>$i['passwd'],'StreamSecurity'=>'tls','Sni'=>$i['sni'],
+            'AllowInsecure'=>$i['insecure']?'true':'false','Alpn'=>implode(',',$i['alpn']??[]),
+            'EchConfigList'=>$i['ech']??'','ProtoExtraObj'=>$extra];
+        $json=json_encode($record,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE);
+        return $json===false?self::getV2RayNURI($item):'v2rayn://hysteria2/'.rtrim(strtr(base64_encode($json),'+/','-_'),'=');
+    }
+
     public static function getV2RayNURI(array $item)
     {
         $item = self::normalizeItem($item);

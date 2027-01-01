@@ -81,11 +81,11 @@
  <details><summary style="cursor:pointer;color:var(--blue)">更新订阅后无法连接？</summary><p>请先核对剩余额度和到期日，在客户端更新订阅并重新选择节点。若只有一条线路异常，请查看<a href="/user/node">节点状态</a>，提交工单时附节点名和失败时间，请勿发送订阅链接。</p></details>
  </div>
 </section>
-<script defer src="/assets/node457/usage.js?v=130"></script>
+<script defer src="/assets/node457/usage.js?v=smart3"></script>
 <div class="ub-tools">
  <section id="home-subscription" class="ub-card">
   <h3>订阅管理</h3>
-  <p class="ub-caption">V2Ray-VLESS、ClashMeta 和 Shadowrocket 默认不含 NaiveProxy。确认客户端支持后，可在 NaiveProxy 菜单单独订阅。</p>
+  <p class="ub-caption">智能通用订阅自动适配 v2rayN、安卓 v2rayNG 和 iOS Shadowrocket。识别有误时可手动选择。Clash 用户请选择 ClashMeta。NaiveProxy 需单独订阅。</p>
   <div class="ub-subs" id="ub-subs">{include file='include/index/sub_button.tpl'}</div>
   <button hidden type="button" id="ub-more" aria-controls="ub-subs" aria-expanded="false">更多客户端</button>
   <details class="mt-3">

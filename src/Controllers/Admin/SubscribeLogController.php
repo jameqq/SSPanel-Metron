@@ -52,6 +52,9 @@ class SubscribeLogController extends AdminController
         $datatables = new Datatables(new DatatablesHelper());
         $datatables->query('Select user_subscribe_log.id,user_subscribe_log.user_name,user_subscribe_log.user_id,user_subscribe_log.email,user_subscribe_log.subscribe_type,user_subscribe_log.request_ip,user_subscribe_log.request_ip as location,user_subscribe_log.request_time,user_subscribe_log.request_user_agent from user_subscribe_log');
 
+        $datatables->edit('subscribe_type', static function ($data) {
+            return \App\Utils\SubscriptionSpec::logLabel((string)$data['subscribe_type']);
+        });
         $iplocation = new QQWry();
         $datatables->edit('location', static function ($data) use ($iplocation) {
             $location = $iplocation->getlocation($data['location']);

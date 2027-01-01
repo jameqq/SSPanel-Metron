@@ -12,6 +12,29 @@ final class SubscriptionSpec
     const RANGES = ['xPaddingBytes'=>'x-padding-bytes','scMaxEachPostBytes'=>'sc-max-each-post-bytes',
         'scMinPostsIntervalMs'=>'sc-min-posts-interval-ms'];
 
+    public static function client($explicit, string $ua): string
+    {
+        $choice=is_string($explicit)?strtolower(trim($explicit)):'';
+        if (in_array($choice,['generic','v2rayng','shadowrocket','v2rayn-uri'],true)) return $choice;
+        if ($choice!=='v2rayn') {
+            if (stripos($ua,'shadowrocket')!==false) return 'shadowrocket';
+            if (preg_match('~\bv2rayng\b~i',$ua)) return 'v2rayng';
+            if (!preg_match('~\bv2rayn\b~i',$ua)) return 'generic';
+        }
+        if (preg_match('~\bv2rayn[/ ]v?(\d+\.\d+\.\d+)\b~i',$ua,$m)) {
+            return strpos($m[1],'8.')===0 && version_compare($m[1],'8.0.6','>=')?'v2rayn':'v2rayn-uri';
+        }
+        return $choice==='v2rayn'?'v2rayn':'v2rayn-uri';
+    }
+
+    public static function logLabel(string $type): string
+    {
+        if (!preg_match('~^5/([a-z0-9-]+)/([0-9]+)$~D',$type,$m)) return $type;
+        $labels=['v2rayn'=>'电脑 v2rayN 增强','v2rayn-uri'=>'电脑 v2rayN 兼容','v2rayng'=>'安卓 v2rayNG',
+            'shadowrocket'=>'Shadowrocket','generic'=>'通用'];
+        return ($labels[$m[1]]??'通用').' · '.$m[2].' 个节点';
+    }
+
     public static function publicDigest(string $enc): ?string
     {
         $p = explode('.',trim($enc));

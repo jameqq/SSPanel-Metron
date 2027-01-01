@@ -155,7 +155,17 @@
                                                         {if in_array('v2ray',$metron['index_sub'])}
                                                             <!-- V2Ray订阅 -->
                                                             <div class="btn-group mb-3 mr-3">
-                                                                <button type="button" class="btn btn-pill btn-v2ray copy-text" data-clipboard-text="{$subInfo["v2ray_vless"]}"><i class="metron-v2rayng text-white"></i>&nbsp;&nbsp;复制 V2Ray-VLESS 订阅&nbsp;&nbsp;</button>
+                                                                <button type="button" class="btn btn-pill btn-v2ray dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">智能通用订阅</button>
+<div class="dropdown-menu">
+    <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['v2ray_vless']|escape:'html'}">复制智能订阅（推荐）</button>
+    <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['v2ray_vless']|escape:'html'}&amp;client=v2rayn">复制电脑 v2rayN 订阅</button>
+    <a class="dropdown-item" href="v2rayng://install-sub?url={$subInfo['v2ray_vless']|cat:'&client=v2rayng'|escape:'url'}">导入安卓 v2rayNG</a>
+    <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['v2ray_vless']|escape:'html'}&amp;client=v2rayng">复制安卓 v2rayNG 订阅</button>
+    <button type="button" class="dropdown-item" data-url="{$subInfo['v2ray_vless']|escape:'html'}&amp;client=shadowrocket" onclick="index.oneclickImport('shadowrocket',this.dataset.url)">导入 iOS Shadowrocket</button>
+    <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['v2ray_vless']|escape:'html'}&amp;client=shadowrocket">复制 Shadowrocket 订阅</button>
+    <div class="dropdown-divider"></div>
+    <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['v2ray_vless']|escape:'html'}&amp;client=generic">复制兼容订阅（标准链接）</button>
+</div>
                                                             </div>
                                                         {/if}
                                                         {if in_array('surfboard',$metron['index_sub'])}

@@ -173,6 +173,11 @@ class NodeController extends AdminController
         $n->sort = (int)$request->getParam('sort');
         $n->server = trim((string)$request->getParam('server'));
         $n->name = '预览';
+        $id=(int)$request->getParam('id',0);
+        if ($id>0 && in_array($n->sort,[15,16],true)) {
+            $saved=Node::find($id);
+            if ($saved && (int)$saved->sort===$n->sort && $saved->server===$n->server) $n->id=$id;
+        }
         $methods = [15=>'getV2RayItem',16=>'getHysteria2Item',17=>'getTuicItem',18=>'getAnyTlsItem',19=>'getNaiveItem'];
         if (!isset($methods[$n->sort])) return $response->withJson(['ret'=>0,'msg'=>'请选择支持的协议']);
         if ($error = $this->configError($n,$request)) return $response->withJson(['ret'=>0,'msg'=>$error]);
@@ -180,6 +185,7 @@ class NodeController extends AdminController
         $user->uuid = '00000000-0000-4000-8000-000000000000';
         $user->passwd = 'DEMO';
         $item = $n->{$methods[$n->sort]}($user);
+        if (!empty($item['obfs_password'])) $item['obfs_password']='DEMO';
         if ($n->sort===19) {
             $preview=[];
             foreach ($n->getNaiveItems($user) as $line) {
@@ -194,7 +200,14 @@ class NodeController extends AdminController
         $meta = \App\Utils\AppURI::getClashMetaURI($item);
         $sing = \App\Utils\AppURI::getSingBoxURI($item);
         return $response->withHeader('Cache-Control','private, no-store')->withJson(['ret'=>1,
-            'preview'=>['v2rayN / v2rayNG / FancySS'=>$uri,
+            'preview'=>['通用 / FancySS'=>$uri,
+                'v2rayN 8.0.6'=>\App\Utils\AppURI::smartURI($item,'v2rayn'),
+                '安卓 v2rayNG'=>\App\Utils\AppURI::smartURI($item,'v2rayng')??'过滤，此格式未支持',
+                'HY2 参数'=>$n->sort===16?[
+                    '跳跃'=>$item['_hop_status']?:($item['mport']?:'单端口'),
+                    '有效间隔（秒）'=>$item['hop_interval']?:'客户端默认',
+                    '上传 / 下载 Mbps'=>$item['up_mbps'].' / '.$item['down_mbps'],
+                    '提示'=>'v2rayN 原生格式与 ClashMeta 可传递带宽和间隔。标准链接按客户端支持情况导入。']:null,
                 'Shadowrocket'=>\App\Utils\AppURI::getShadowrocketURI($item),
                 'Mihomo'=>$meta ?? '不支持，已过滤','sing-box'=>$sing ?? (($item['net']??'')==='xhttp'?'不支持 XHTTP，已过滤':(!empty($item['encryption'])?'不支持 VLESS Encryption，已过滤':'不支持，已过滤'))]]);
     }

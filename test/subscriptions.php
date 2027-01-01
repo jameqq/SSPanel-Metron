@@ -23,6 +23,15 @@ $i=$n->getHysteria2Item($u);
 $m=A::getClashMetaURI($i);$s=A::getSingBoxURI($i);
 expect($m['ports']==='440-460,500' && $m['hop-interval']===15 && $s['server_ports']===['440:460','500:500'] && $s['hop_interval']==='15s' && !isset($s['server_port']),'hopping');
 expect(strpos(A::getV2RayNURI($i),'mport=440-460%2C500')!==false,'mport');
+foreach (['v2rayN/8.0.6'=>'v2rayn','v2rayNG/2.3'=>'v2rayng','v2rayN/7.25.6'=>'v2rayn-uri','Shadowrocket/3445'=>'shadowrocket','Mozilla/5.0'=>'generic',''=>'generic'] as $ua=>$client) {
+    expect(S::client(null,$ua)===$client && S::client('generic',$ua)==='generic','user agent');
+}
+expect(S::client('v2rayng','v2rayN/8.0.6')==='v2rayng' && S::client([], 'Chrome')==='generic','override');
+expect(A::smartURI(['type'=>'tuic'],'v2rayng')===null && A::smartURI(['type'=>'naive'],'v2rayn')===null,'filter');
+$native=A::smartURI($i,'v2rayn');
+$extra=json_decode(base64_decode(strtr(ltrim(parse_url($native,PHP_URL_PATH),"/"),'-_','+/')),true);
+expect($extra['ProtoExtraObj']['HopInterval']==='15' && $extra['ProtoExtraObj']['Ports']==='440-460,500','desktop interval');
+expect(A::smartURI($i,'v2rayng')===A::getV2RayNURI($i),'android standard');
 $n->server='origin.invalid;port=443|sni=server.invalid|alpn=h3|zero_rtt_handshake=0';
 $t=$n->getTuicItem($u);
 expect(A::getClashMetaURI($t)['reduce-rtt']===false && A::getSingBoxURI($t)['congestion_control']==='bbr','tuic');

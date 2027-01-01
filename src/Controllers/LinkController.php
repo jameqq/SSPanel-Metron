@@ -148,9 +148,9 @@ class LinkController extends BaseController
         $subscribe_type = '';
 
         $getBody = '';
-        $user_agent = strtolower($_SERVER['HTTP_USER_AGENT']);
+        $user_agent = strtolower($request->getHeaderLine('User-Agent'));
         if (isset($opts['clash'])) {
-            if (strpos($user_agent, 'clashmeta') !==false) {
+            if (preg_match('~clash[ ._-]?meta|mihomo~',$user_agent)) {
                 unset($opts['clash']);
                 $opts['clashmeta'] = 1;
             }
@@ -175,7 +175,17 @@ class LinkController extends BaseController
                     $subscribe_type = $SubscribeExtend['filename'];
 
                     $class = ('get' . $SubscribeExtend['class']);
+                    $smart=$key==='sub' && (string)$query_value==='5';
+                    if ($smart) {
+                        $client=\App\Utils\SubscriptionSpec::client($opts['client']??null,$user_agent);
+                        $Rule['_client']=$client;
+                        $response=$response->withAddedHeader('Vary','User-Agent')->withHeader('X-Subscription-Client',$client);
+                    }
                     $content = self::$class($user, $query_value, $opts, $Rule);
+                    if ($smart && $_ENV['subscribeLog']===true) {
+                        $count=preg_match_all('~^(?:vless|v2rayn|hysteria2|anytls|tuic|trojan)://~m',base64_decode($content));
+                        $subscribe_type=substr('5/'.$client.'/'.$count,0,20);
+                    }
                     if ($content === null && $Rule['type'] === 'naive' && in_array($key, ['singbox','clashmeta'], true)) {
                         return $response->withStatus(404)->withHeader('Cache-Control', 'private, no-store')
                             ->withJson(['msg'=>'当前没有可用的 NaiveProxy 节点']);
@@ -442,7 +452,7 @@ class LinkController extends BaseController
                 'Content-Disposition',
                 ' attachment; filename=' . $filename
             )
-            ->withHeader('X-Subscription-Spec', '2')
+            ->withHeader('X-Subscription-Spec', '3')
             ->withHeader(
                 'Subscription-Userinfo',
                 (' upload=' . $user->u
@@ -1086,8 +1096,8 @@ class LinkController extends BaseController
                 break;
             case 5: // VLESS / Shadowrocket
                 $getListExtend = $Rule['extend'] ? self::getListExtend($user, 'v2rayn') : [];
-                $isShadowrocket = stripos($_SERVER['HTTP_USER_AGENT'] ?? '', 'Shadowrocket') !== false;
-                if ($isShadowrocket) {
+                $client=$Rule['_client']??\App\Utils\SubscriptionSpec::client($opts['client']??null,$_SERVER['HTTP_USER_AGENT']??'');
+                if ($client==='shadowrocket') {
                     if (strtotime($user->expire_in) < time()) break;
                     $Rule['_subscription_sort'] = true;
                     $items = [];
@@ -1106,15 +1116,19 @@ class LinkController extends BaseController
                         return $result !== 0 ? $result : $a['_subscription_index'] <=> $b['_subscription_index'];
                     });
                     foreach ($items as $item) {
-                        $line = self::getListItem($item, $item['type']);
+                        $line = AppURI::smartURI($item,$client);
                         if ($line !== null) $return_url .= $line . PHP_EOL;
                     }
                     break;
                 }
-                $types = \App\Utils\SubscriptionSpec::MIXED;
-                foreach ($types as $type) {
-                    $Rule['type'] = $type;
-                    $return_url .= URL::get_NewAllUrl($user, $Rule);
+                if (strtotime($user->expire_in) < time()) break;
+                foreach (\App\Utils\SubscriptionSpec::MIXED as $type) {
+                    if ($client==='v2rayng' && in_array($type,['anytls','tuic'],true)) continue;
+                    $Rule['type']=$type;
+                    foreach (URL::getNew_AllItems($user,$Rule) as $item) {
+                        $line=AppURI::smartURI($item,$client);
+                        if ($line!==null) $return_url.=$line.PHP_EOL;
+                    }
                 }
                 break;
             case 6: // Hysteria2

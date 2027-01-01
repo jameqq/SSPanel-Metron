@@ -1,4 +1,4 @@
-# 订阅参数规范 v2
+# 订阅参数规范 v3
 
 适用 SSPanel-Metron 与 XrayRP 9.12.33。调整参数时先更新样例和断言，再改生成器。旧地址、用户权限、流量计费和数据库结构保持不变。
 
@@ -33,7 +33,7 @@ origin.invalid;port=443|sni=cert.invalid|relayserver=edge.invalid|outside_port=8
 
 | 入口 | 验证范围 | 筛选 |
 | --- | --- | --- |
-| ?sub=5 | V2Ray 与 Shadowrocket 用户代理下的 URI 列表 | VLESS、HY2、AnyTLS、TUIC、Trojan，按用户权限下发 |
+| ?sub=5 | 按客户端生成的 Base64 混合列表，详见 v3 | VLESS、HY2、AnyTLS、TUIC、Trojan，按用户权限下发 |
 | ?list=shadowrocket | Shadowrocket URI 生成与解码 | 保留原列表规则。未做真机导入保证 |
 | ?clashmeta=1 | Mihomo 1.19.36 样例解析 | 支持本规范中的 XHTTP 映射，保留 VLESS Encryption |
 | ?singbox=1 | sing-box 1.14.12 样例解析 | 过滤 XHTTP 和启用 VLESS Encryption 的节点，禁止静默改成普通 TCP 或明文 |
@@ -66,4 +66,20 @@ python3 test/check-clients.py --mihomo /path/to/mihomo --sing-box /path/to/sing-
 
 自动模式需要 1–32 段互不重叠的端口，跳跃端口从 1024 起。仅当最近 10 分钟内对应节点的主端口、跳跃范围和就绪状态均匹配时才下发多端口。更改范围或失去确认后，刷新订阅恢复主端口。设为 0 关闭自动跳跃并只下发主端口。未填写开关的旧配置仍采用手工转发。规则就绪不保证公网 UDP 可达。
 
-订阅响应头 X-Subscription-Spec 为 2。REALITY 目标探测只测试后端配置中的首个 SNI 及 TLS 1.3，跳过需要代理协议的目标。核对允许的域名、短 ID 摘要和目标证书有效期。探测结果只用于诊断，不改写订阅密钥。告警比较异常节点与原因的摘要，即使异常数不变也能检测变化。
+订阅响应头 X-Subscription-Spec 为 3。REALITY 目标探测只测试后端配置中的首个 SNI 及 TLS 1.3，跳过需要代理协议的目标。核对允许的域名、短 ID 摘要和目标证书有效期。探测结果只用于诊断，不改写订阅密钥。告警比较异常节点与原因的摘要，即使异常数不变也能检测变化。
+
+## v3 智能通用订阅
+
+现有 `?sub=5` 保持有效。先识别明确指定的 client，再匹配 User-Agent。响应包含 X-Subscription-Client、Vary: User-Agent 和 private/no-store。订阅地址含凭证，请勿在日志中记录完整 URL。客户端选择只控制输出格式，原来的账号、等级和节点权限保持生效。
+
+| client | 输出 |
+| --- | --- |
+| v2rayn | 8.0.6 起的 8.x 使用标准 URI 和原生 HY2 混合列表。显式选择且无版本号时按增强模式处理。已识别的旧版本仍返回标准 URI。 |
+| v2rayn-uri | 电脑标准链接，供旧版本或无法处理原生记录的工具使用。 |
+| v2rayng | 安卓标准 URI，过滤当前解析器未覆盖的 AnyTLS 与 TUIC。 |
+| shadowrocket | 保留 HY2 优先的 iOS 排序，使用 Shadowrocket 生成入口。 |
+| generic | 标准 URI，不混入原生记录。无法识别客户端时使用。 |
+
+普通 HY2 URI 传递 mport，客户端可能忽略 upmbps 和 downmbps。桌面增强格式通过 ProtoExtraObj 传递 Ports、HopInterval、UpMbps、DownMbps 和 SalamanderPass。间隔只有在跳跃范围有效时才会传递。安卓及 iOS 不承诺写入标准分享链接未定义的参数。自动识别取决于客户端实际发送的请求头。
+
+ClashMeta 使用独立的 `?clashmeta=1`。旧 `?clash=1` 请求若标明 Mihomo 或 Clash.Meta，也走 Meta 模板。默认订阅不包含 NaiveProxy。

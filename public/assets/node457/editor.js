@@ -42,10 +42,22 @@ sort.addEventListener('change',load);server.addEventListener('input',load);
 $('op-config').oninput=()=>out.hidden=true;
 $('op-preview').onclick=async()=>{
  out.hidden=false;out.textContent='正在验证…';
- const body=new URLSearchParams({sort:sort.value,server:server.value,custom_config:$('op-config').value});
+ const body=new URLSearchParams({id:$('op-preview').dataset.id||0,sort:sort.value,server:server.value,custom_config:$('op-config').value});
  try{
  const r=await fetch('/admin/node/preview',{method:'POST',headers:{'X-Requested-With':'XMLHttpRequest'},body});
- const data=await r.json();out.textContent=data.ret?JSON.stringify(data.preview,null,2):data.msg;
+ const data=await r.json();out.replaceChildren();
+ if(!data.ret){out.textContent=data.msg;return}
+ for(const [name,val] of Object.entries(data.preview)){
+  if(val==null)continue;
+  const text=typeof val==='string'?val:JSON.stringify(val,null,2);
+  out.append(name+'  ');
+  if(text.includes('://')||typeof val!=='string'){
+   const copy=document.createElement('button');copy.type='button';copy.textContent='复制预览';
+   copy.onclick=async()=>{try{await navigator.clipboard.writeText(text);copy.textContent='已复制'}catch{copy.textContent='请手动复制'}};
+   out.append(copy)
+  }
+  out.append('\n'+text+'\n\n')
+ }
  }catch{out.textContent='预览失败，请检查配置或登录状态。'}
 };
 })();

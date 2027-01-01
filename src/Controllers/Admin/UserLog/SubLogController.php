@@ -65,7 +65,7 @@ class SubLogController extends AdminController
         foreach ($datas as $data) {
             $tempdata                       = [];
             $tempdata['id']                 = $data->id;
-            $tempdata['subscribe_type']     = $data->subscribe_type;
+            $tempdata['subscribe_type']     = \App\Utils\SubscriptionSpec::logLabel((string)$data->subscribe_type);
             $tempdata['request_ip']         = $data->request_ip;
             $location                       = $iplocation->getlocation($data->request_ip);
             $tempdata['location']           = iconv('gbk', 'utf-8//IGNORE', $location['country'] . $location['area']);
