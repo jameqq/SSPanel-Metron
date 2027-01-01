@@ -4,6 +4,7 @@ namespace App\Utils;
 
 final class SubscriptionSpec
 {
+    const NAIVE_CLIENTS = ['v2rayn','fancyss','passwall'];
     const MIXED = ['vless', 'hysteria2', 'anytls', 'tuic', 'trojan'];
     const XHTTP_MODES = ['auto','packet-up','stream-up','stream-one'];
     const REUSE = ['maxConcurrency'=>'max-concurrency','maxConnections'=>'max-connections',
@@ -15,8 +16,12 @@ final class SubscriptionSpec
     public static function client($explicit, string $ua): string
     {
         $choice=is_string($explicit)?strtolower(trim($explicit)):'';
-        if (in_array($choice,['generic','v2rayng','shadowrocket','v2rayn-uri'],true)) return $choice;
+        if (in_array($choice,['generic','v2rayng','shadowrocket','v2rayn-uri','fancyss-lite','passwall'],true)) return $choice;
+        if ($choice==='fancyss' || ($choice!=='v2rayn' && preg_match('~\bfancyss\b~i',$ua))) {
+            return preg_match('~\bfancyss/(?:[^/ ]+/)?lite\b~i',$ua)?'fancyss-lite':'fancyss';
+        }
         if ($choice!=='v2rayn') {
+            if (preg_match('~\bpasswall2?\b~i',$ua)) return 'passwall';
             if (stripos($ua,'shadowrocket')!==false) return 'shadowrocket';
             if (preg_match('~\bv2rayng\b~i',$ua)) return 'v2rayng';
             if (!preg_match('~\bv2rayn\b~i',$ua)) return 'generic';
@@ -31,7 +36,8 @@ final class SubscriptionSpec
     {
         if (!preg_match('~^5/([a-z0-9-]+)/([0-9]+)$~D',$type,$m)) return $type;
         $labels=['v2rayn'=>'电脑 v2rayN 增强','v2rayn-uri'=>'电脑 v2rayN 兼容','v2rayng'=>'安卓 v2rayNG',
-            'shadowrocket'=>'Shadowrocket','generic'=>'通用'];
+            'shadowrocket'=>'Shadowrocket','generic'=>'通用',
+            'fancyss'=>'Fancyss Full','fancyss-lite'=>'Fancyss Lite','passwall'=>'PassWall'];
         return ($labels[$m[1]]??'通用').' · '.$m[2].' 个节点';
     }
 

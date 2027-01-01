@@ -145,7 +145,14 @@ class AppURI
 
     public static function smartURI(array $item,string $client): ?string
     {
+        if ($item['type']==='naive') {
+            return in_array($client,SubscriptionSpec::NAIVE_CLIENTS,true)?self::getNaiveURI($item):null;
+        }
         if (!in_array($item['type'],SubscriptionSpec::MIXED,true)) return null;
+        if ($client==='fancyss-lite' && $item['type']==='tuic') return null;
+        if ($item['type']==='hysteria2' && in_array($client,['fancyss','fancyss-lite','passwall'],true)) {
+            return self::getV2RayNURI($item,true);
+        }
         if ($client==='v2rayng' && in_array($item['type'],['anytls','tuic'],true)) return null;
         if ($client==='shadowrocket') return self::getShadowrocketURI($item);
         if ($client!=='v2rayn' || $item['type']!=='hysteria2') return self::getV2RayNURI($item);
@@ -167,7 +174,7 @@ class AppURI
         return $json===false?self::getV2RayNURI($item):'v2rayn://hysteria2/'.rtrim(strtr(base64_encode($json),'+/','-_'),'=');
     }
 
-    public static function getV2RayNURI(array $item)
+    public static function getV2RayNURI(array $item, bool $router=false)
     {
         $item = self::normalizeItem($item);
         $type = $item['type'];
@@ -223,6 +230,9 @@ class AppURI
             foreach (['up_mbps' => 'upmbps', 'down_mbps' => 'downmbps', 'obfs' => 'obfs',
                 'obfs_password' => 'obfs-password', 'mport' => 'mport'] as $key => $name) {
                 if (isset($item[$key]) && $item[$key] !== '') $query[$name] = $item[$key];
+            }
+            if ($router && !empty($query['mport']) && !empty($item['hop_interval'])) {
+                $query['hop-interval'] = (int)$item['hop_interval'];
             }
         } elseif ($type === 'tuic') {
             $credential = $item['id'];

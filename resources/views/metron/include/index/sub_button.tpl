@@ -164,6 +164,9 @@
     <button type="button" class="dropdown-item" data-url="{$subInfo['v2ray_vless']|escape:'html'}&amp;client=shadowrocket" onclick="index.oneclickImport('shadowrocket',this.dataset.url)">导入 iOS Shadowrocket</button>
     <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['v2ray_vless']|escape:'html'}&amp;client=shadowrocket">复制 Shadowrocket 订阅</button>
     <div class="dropdown-divider"></div>
+    <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['v2ray_vless']|escape:'html'}&amp;client=fancyss">复制 梅林 Fancyss Full 订阅</button>
+    <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['v2ray_vless']|escape:'html'}&amp;client=fancyss-lite">复制 梅林 Fancyss Lite 订阅</button>
+    <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['v2ray_vless']|escape:'html'}&amp;client=passwall">复制 OpenWrt PassWall 订阅</button>
     <button type="button" class="dropdown-item copy-text" data-clipboard-text="{$subInfo['v2ray_vless']|escape:'html'}&amp;client=generic">复制兼容订阅（标准链接）</button>
 </div>
                                                             </div>

@@ -183,7 +183,7 @@ class LinkController extends BaseController
                     }
                     $content = self::$class($user, $query_value, $opts, $Rule);
                     if ($smart && $_ENV['subscribeLog']===true) {
-                        $count=preg_match_all('~^(?:vless|v2rayn|hysteria2|anytls|tuic|trojan)://~m',base64_decode($content));
+                        $count=preg_match_all('~^(?:vless|v2rayn|hysteria2|anytls|tuic|trojan|naive\+(?:https|quic))://~m',base64_decode($content));
                         $subscribe_type=substr('5/'.$client.'/'.$count,0,20);
                     }
                     if ($content === null && $Rule['type'] === 'naive' && in_array($key, ['singbox','clashmeta'], true)) {
@@ -1122,7 +1122,11 @@ class LinkController extends BaseController
                     break;
                 }
                 if (strtotime($user->expire_in) < time()) break;
-                foreach (\App\Utils\SubscriptionSpec::MIXED as $type) {
+                $types=\App\Utils\SubscriptionSpec::MIXED;
+                $Rule['_naive']=in_array($client,\App\Utils\SubscriptionSpec::NAIVE_CLIENTS,true) && ($opts['naive']??'')!=='0';
+                if ($Rule['_naive']) $types[]='naive';
+                foreach ($types as $type) {
+                    if ($client==='fancyss-lite' && $type==='tuic') continue;
                     if ($client==='v2rayng' && in_array($type,['anytls','tuic'],true)) continue;
                     $Rule['type']=$type;
                     foreach (URL::getNew_AllItems($user,$Rule) as $item) {

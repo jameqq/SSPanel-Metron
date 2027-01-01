@@ -27,7 +27,17 @@ foreach (['v2rayN/8.0.6'=>'v2rayn','v2rayNG/2.3'=>'v2rayng','v2rayN/7.25.6'=>'v2
     expect(S::client(null,$ua)===$client && S::client('generic',$ua)==='generic','user agent');
 }
 expect(S::client('v2rayng','v2rayN/8.0.6')==='v2rayng' && S::client([], 'Chrome')==='generic','override');
-expect(A::smartURI(['type'=>'tuic'],'v2rayng')===null && A::smartURI(['type'=>'naive'],'v2rayn')===null,'filter');
+expect(A::smartURI(['type'=>'tuic'],'v2rayng')===null && A::smartURI(['type'=>'naive'],'generic')===null,'filter');
+foreach (['AsusWRT-Merlin/vendor/fancyss/hndv8/full/3.3.9'=>'fancyss','AsusWRT/fancyss/mtk/lite/3.3.9'=>'fancyss-lite','OpenWrt-PassWall/25'=>'passwall'] as $ua=>$client) {
+    expect(S::client(null,$ua)===$client && strpos(A::smartURI($i,$client),'hop-interval=15')!==false,'router '.$client);
+}
+expect(S::client('fancyss','fancyss/mtk/lite/3')==='fancyss-lite' && A::smartURI(['type'=>'tuic'],'fancyss-lite')===null,'lite');
+$nitem=['type'=>'naive','address'=>'example.invalid','port'=>443,'sni'=>'example.invalid','username'=>'user','passwd'=>'demo','remark'=>'Test'];
+foreach (['https','quic'] as $protocol) {
+    $nitem['protocol']=$protocol;
+    foreach (['v2rayn','fancyss','passwall'] as $client) expect(A::smartURI($nitem,$client)==='naive+'.$protocol.'://user:demo@example.invalid:443#Test','naive '.$client);
+    foreach (['v2rayng','shadowrocket','generic','v2rayn-uri','fancyss-lite'] as $client) expect(A::smartURI($nitem,$client)===null,'excluded '.$client);
+}
 $native=A::smartURI($i,'v2rayn');
 $extra=json_decode(base64_decode(strtr(ltrim(parse_url($native,PHP_URL_PATH),"/"),'-_','+/')),true);
 expect($extra['ProtoExtraObj']['HopInterval']==='15' && $extra['ProtoExtraObj']['Ports']==='440-460,500','desktop interval');

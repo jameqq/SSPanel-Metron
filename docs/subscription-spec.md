@@ -75,6 +75,9 @@ python3 test/check-clients.py --mihomo /path/to/mihomo --sing-box /path/to/sing-
 | client | 输出 |
 | --- | --- |
 | v2rayn | 8.0.6 起的 8.x 使用标准 URI 和原生 HY2 混合列表。显式选择且无版本号时按增强模式处理。已识别的旧版本仍返回标准 URI。 |
+| fancyss | 梅林 Full，标准 URI 和 NaiveProxy。识别到 Lite 标识时自动过滤 TUIC 和 NaiveProxy。 |
+| fancyss-lite | 梅林精简版，仅 VLESS、HY2、AnyTLS、Trojan。 |
+| passwall | OpenWrt PassWall，标准 URI 和 NaiveProxy，需安装对应组件。 |
 | v2rayn-uri | 电脑标准链接，供旧版本或无法处理原生记录的工具使用。 |
 | v2rayng | 安卓标准 URI，过滤当前解析器未覆盖的 AnyTLS 与 TUIC。 |
 | shadowrocket | 保留 HY2 优先的 iOS 排序，使用 Shadowrocket 生成入口。 |
@@ -82,4 +85,6 @@ python3 test/check-clients.py --mihomo /path/to/mihomo --sing-box /path/to/sing-
 
 普通 HY2 URI 传递 mport，客户端可能忽略 upmbps 和 downmbps。桌面增强格式通过 ProtoExtraObj 传递 Ports、HopInterval、UpMbps、DownMbps 和 SalamanderPass。间隔只有在跳跃范围有效时才会传递。安卓及 iOS 不承诺写入标准分享链接未定义的参数。自动识别取决于客户端实际发送的请求头。
 
-ClashMeta 使用独立的 `?clashmeta=1`。旧 `?clash=1` 请求若标明 Mihomo 或 Clash.Meta，也走 Meta 模板。默认订阅不包含 NaiveProxy。
+ClashMeta 使用独立的 `?clashmeta=1`。旧 `?clash=1` 请求若标明 Mihomo 或 Clash.Meta，也走 Meta 模板。ClashMeta 默认不包含 NaiveProxy。
+
+`sub=5` 仅对 v2rayN 增强、Fancyss Full 和 PassWall 追加有权限的 NaiveProxy 节点。h2 和 h3 分别生成 naive+https 和 naive+quic，dual 同时返回两项。可追加 `&naive=0` 关闭。路由器使用自定义 UA 时可追加 `&client=fancyss`、`&client=fancyss-lite` 或 `&client=passwall`。HY2 使用标准链接并在启用跳跃时传递 mport 和 hop-interval，实际支持取决于插件版本。
