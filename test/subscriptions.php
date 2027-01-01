@@ -56,6 +56,10 @@ $x['flow']='xtls-rprx-vision';$x['_inactive_vision']=true;
 expect(!isset(A::getSingBoxURI($x)['flow']),'inactive vision');
 $n->server='origin.invalid;port=443|outside_port=8443|relayserver=relay.invalid|sni=sni.invalid';
 $j=$n->getTrojanItem($u);
+expect(!in_array('trojan',S::MIXED,true),'no trojan in mixed subscriptions');
+foreach (['generic','v2rayn','v2rayng','shadowrocket','passwall','fancyss','fancyss-lite'] as $client) {
+    expect(A::smartURI($j,$client)===null,'exclude trojan from sub=5 '.$client);
+}
 expect(A::getClashMetaURI($j)['server']==='relay.invalid' && A::getClashMetaURI($j)['port']===8443 && A::getClashMetaURI($j)['sni']==='sni.invalid','trojan');
 $c=['total'=>20,'failed'=>1,'mismatch'=>0];
 expect(H::alert($c,[])!=='' && H::alert($c,$c)==='' && H::alert(array_merge($c,['total'=>10]),$c)!=='','alert');

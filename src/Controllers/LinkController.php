@@ -183,7 +183,7 @@ class LinkController extends BaseController
                     }
                     $content = self::$class($user, $query_value, $opts, $Rule);
                     if ($smart && $_ENV['subscribeLog']===true) {
-                        $count=preg_match_all('~^(?:vless|v2rayn|hysteria2|anytls|tuic|trojan|naive\+(?:https|quic))://~m',base64_decode($content));
+                        $count=preg_match_all('~^(?:vless|v2rayn|hysteria2|anytls|tuic|naive\+(?:https|quic))://~m',base64_decode($content));
                         $subscribe_type=substr('5/'.$client.'/'.$count,0,20);
                     }
                     if ($content === null && $Rule['type'] === 'naive' && in_array($key, ['singbox','clashmeta'], true)) {
@@ -528,6 +528,9 @@ class LinkController extends BaseController
 
     public static function getListItem($item, $list)
     {
+        if ($item['type'] === 'trojan' && in_array($list, ['shadowrocket', 'clashmeta'], true)) {
+            return null;
+        }
         $return = null;
         switch ($list) {
             case 'ss':
@@ -1101,7 +1104,7 @@ class LinkController extends BaseController
                     if (strtotime($user->expire_in) < time()) break;
                     $Rule['_subscription_sort'] = true;
                     $items = [];
-                    $typeOrder = ['hysteria2' => 0, 'vless' => 1, 'anytls' => 2, 'tuic' => 3, 'trojan' => 4];
+                    $typeOrder = ['hysteria2' => 0, 'vless' => 1, 'anytls' => 2, 'tuic' => 3];
                     foreach (array_keys($typeOrder) as $type) {
                         $Rule['type'] = $type;
                         foreach (URL::getNew_AllItems($user, $Rule) as $item) {

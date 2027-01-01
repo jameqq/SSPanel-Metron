@@ -5,7 +5,7 @@ namespace App\Utils;
 final class SubscriptionSpec
 {
     const NAIVE_CLIENTS = ['v2rayn','fancyss','passwall'];
-    const MIXED = ['vless', 'hysteria2', 'anytls', 'tuic', 'trojan'];
+    const MIXED = ['vless', 'hysteria2', 'anytls', 'tuic'];
     const XHTTP_MODES = ['auto','packet-up','stream-up','stream-one'];
     const REUSE = ['maxConcurrency'=>'max-concurrency','maxConnections'=>'max-connections',
         'cMaxReuseTimes'=>'c-max-reuse-times','hMaxRequestTimes'=>'h-max-request-times',

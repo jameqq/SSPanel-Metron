@@ -33,9 +33,9 @@ origin.invalid;port=443|sni=cert.invalid|relayserver=edge.invalid|outside_port=8
 
 | 入口 | 验证范围 | 筛选 |
 | --- | --- | --- |
-| ?sub=5 | 按客户端生成的 Base64 混合列表，详见 v3 | VLESS、HY2、AnyTLS、TUIC、Trojan，按用户权限下发 |
-| ?list=shadowrocket | Shadowrocket URI 生成与解码 | 保留原列表规则。未做真机导入保证 |
-| ?clashmeta=1 | Mihomo 1.19.36 样例解析 | 支持本规范中的 XHTTP 映射，保留 VLESS Encryption |
+| ?sub=5 | 按客户端生成的 Base64 混合列表，详见 v3 | VLESS、HY2、AnyTLS、TUIC，按用户权限下发 |
+| ?list=shadowrocket | Shadowrocket URI 生成与解码 | 排除 Trojan。未做真机导入保证 |
+| ?clashmeta=1 | Mihomo 1.19.36 样例解析 | 支持本规范中的 XHTTP 映射，保留 VLESS Encryption，排除 Trojan |
 | ?singbox=1 | sing-box 1.14.12 样例解析 | 过滤 XHTTP 和启用 VLESS Encryption 的节点，禁止静默改成普通 TCP 或明文 |
 | ?clashmeta=1&type=naive&naive=1 或 ?singbox=1&type=naive&naive=1 | NaiveProxy 专用 | 仅显式请求时下发，默认混合订阅不含 NaiveProxy |
 
@@ -76,7 +76,7 @@ python3 test/check-clients.py --mihomo /path/to/mihomo --sing-box /path/to/sing-
 | --- | --- |
 | v2rayn | 8.0.6 起的 8.x 使用标准 URI 和原生 HY2 混合列表。显式选择且无版本号时按增强模式处理。已识别的旧版本仍返回标准 URI。 |
 | fancyss | 梅林 Full，标准 URI 和 NaiveProxy。识别到 Lite 标识时自动过滤 TUIC 和 NaiveProxy。 |
-| fancyss-lite | 梅林精简版，仅 VLESS、HY2、AnyTLS、Trojan。 |
+| fancyss-lite | 梅林精简版，仅 VLESS、HY2、AnyTLS。 |
 | passwall | OpenWrt PassWall，标准 URI 和 NaiveProxy，需安装对应组件。 |
 | v2rayn-uri | 电脑标准链接，供旧版本或无法处理原生记录的工具使用。 |
 | v2rayng | 安卓标准 URI，过滤当前解析器未覆盖的 AnyTLS 与 TUIC。 |
