@@ -600,6 +600,7 @@ class LinkController extends BaseController
             $Rule['type'] = 'vmess';
         }
         if ($list == 'shadowrocket') {
+            $Rule['_naive'] = ($opts['naive'] ?? '') !== '0';
             // Shadowrocket 自带 emoji
             $Rule['emoji'] = false;
         }
@@ -1100,11 +1101,13 @@ class LinkController extends BaseController
             case 5: // VLESS / Shadowrocket
                 $getListExtend = $Rule['extend'] ? self::getListExtend($user, 'v2rayn') : [];
                 $client=$Rule['_client']??\App\Utils\SubscriptionSpec::client($opts['client']??null,$_SERVER['HTTP_USER_AGENT']??'');
+                $Rule['_naive']=in_array($client,\App\Utils\SubscriptionSpec::NAIVE_CLIENTS,true) && ($opts['naive']??'')!=='0';
                 if ($client==='shadowrocket') {
                     if (strtotime($user->expire_in) < time()) break;
                     $Rule['_subscription_sort'] = true;
                     $items = [];
                     $typeOrder = ['hysteria2' => 0, 'vless' => 1, 'anytls' => 2, 'tuic' => 3];
+                    if ($Rule['_naive']) $typeOrder['naive']=4;
                     foreach (array_keys($typeOrder) as $type) {
                         $Rule['type'] = $type;
                         foreach (URL::getNew_AllItems($user, $Rule) as $item) {
@@ -1126,7 +1129,6 @@ class LinkController extends BaseController
                 }
                 if (strtotime($user->expire_in) < time()) break;
                 $types=\App\Utils\SubscriptionSpec::MIXED;
-                $Rule['_naive']=in_array($client,\App\Utils\SubscriptionSpec::NAIVE_CLIENTS,true) && ($opts['naive']??'')!=='0';
                 if ($Rule['_naive']) $types[]='naive';
                 foreach ($types as $type) {
                     if ($client==='fancyss-lite' && $type==='tuic') continue;

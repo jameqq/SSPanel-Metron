@@ -85,7 +85,7 @@
 <div class="ub-tools">
  <section id="home-subscription" class="ub-card">
   <h3>订阅管理</h3>
-  <p class="ub-caption">智能通用订阅支持电脑 v2rayN、安卓 v2rayNG、iOS Shadowrocket、梅林 Fancyss 和 OpenWrt PassWall。电脑增强版、Fancyss Full 和 PassWall 可接收 NaiveProxy，需安装相应内核。识别有误时可手动选择。Clash 用户请选择 ClashMeta。</p>
+  <p class="ub-caption">智能通用订阅支持电脑 v2rayN、安卓 v2rayNG、iOS Shadowrocket、梅林 Fancyss 和 OpenWrt PassWall。电脑增强版、iOS Shadowrocket、Fancyss Full 和 PassWall 可接收 NaiveProxy，需安装相应内核。识别有误时可手动选择。Clash 用户请选择 ClashMeta。</p>
   <div class="ub-subs" id="ub-subs">{include file='include/index/sub_button.tpl'}</div>
   <button hidden type="button" id="ub-more" aria-controls="ub-subs" aria-expanded="false">更多客户端</button>
   <details class="mt-3">

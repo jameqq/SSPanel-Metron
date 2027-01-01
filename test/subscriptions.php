@@ -35,8 +35,9 @@ expect(S::client('fancyss','fancyss/mtk/lite/3')==='fancyss-lite' && A::smartURI
 $nitem=['type'=>'naive','address'=>'example.invalid','port'=>443,'sni'=>'example.invalid','username'=>'user','passwd'=>'demo','remark'=>'Test'];
 foreach (['https','quic'] as $protocol) {
     $nitem['protocol']=$protocol;
-    foreach (['v2rayn','fancyss','passwall'] as $client) expect(A::smartURI($nitem,$client)==='naive+'.$protocol.'://user:demo@example.invalid:443#Test','naive '.$client);
-    foreach (['v2rayng','shadowrocket','generic','v2rayn-uri','fancyss-lite'] as $client) expect(A::smartURI($nitem,$client)===null,'excluded '.$client);
+    expect(A::getShadowrocketURI($nitem)===A::getNaiveURI($nitem),'Shadowrocket list '.$protocol);
+    foreach (['v2rayn','fancyss','passwall','shadowrocket'] as $client) expect(A::smartURI($nitem,$client)==='naive+'.$protocol.'://user:demo@example.invalid:443#Test','naive '.$client);
+    foreach (['v2rayng','generic','v2rayn-uri','fancyss-lite'] as $client) expect(A::smartURI($nitem,$client)===null,'excluded '.$client);
 }
 $native=A::smartURI($i,'v2rayn');
 $extra=json_decode(base64_decode(strtr(ltrim(parse_url($native,PHP_URL_PATH),"/"),'-_','+/')),true);

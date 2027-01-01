@@ -898,6 +898,7 @@ class AppURI
 
     public static function getShadowrocketURI(array $item)
     {
+        if (($item['type'] ?? '') === 'naive') return self::getNaiveURI($item);
         $item = self::normalizeItem($item);
         if (in_array($item['type'], ['vless', 'trojan', 'hysteria2', 'tuic', 'anytls'], true)) {
             return self::getV2RayNURI($item);

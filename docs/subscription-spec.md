@@ -34,7 +34,7 @@ origin.invalid;port=443|sni=cert.invalid|relayserver=edge.invalid|outside_port=8
 | 入口 | 验证范围 | 筛选 |
 | --- | --- | --- |
 | ?sub=5 | 按客户端生成的 Base64 混合列表，详见 v3 | VLESS、HY2、AnyTLS、TUIC，按用户权限下发 |
-| ?list=shadowrocket | Shadowrocket URI 生成与解码 | 排除 Trojan。未做真机导入保证 |
+| ?list=shadowrocket | Shadowrocket URI 生成与解码 | 按权限下发 NaiveProxy，可追加 &naive=0 关闭。排除 Trojan。未做真机导入保证 |
 | ?clashmeta=1 | Mihomo 1.19.36 样例解析 | 支持本规范中的 XHTTP 映射，保留 VLESS Encryption，排除 Trojan |
 | ?singbox=1 | sing-box 1.14.12 样例解析 | 过滤 XHTTP 和启用 VLESS Encryption 的节点，禁止静默改成普通 TCP 或明文 |
 | ?clashmeta=1&type=naive&naive=1 或 ?singbox=1&type=naive&naive=1 | NaiveProxy 专用 | 仅显式请求时下发，默认混合订阅不含 NaiveProxy |
@@ -87,4 +87,4 @@ python3 test/check-clients.py --mihomo /path/to/mihomo --sing-box /path/to/sing-
 
 ClashMeta 使用独立的 `?clashmeta=1`。旧 `?clash=1` 请求若标明 Mihomo 或 Clash.Meta，也走 Meta 模板。ClashMeta 默认不包含 NaiveProxy。
 
-`sub=5` 仅对 v2rayN 增强、Fancyss Full 和 PassWall 追加有权限的 NaiveProxy 节点。h2 和 h3 分别生成 naive+https 和 naive+quic，dual 同时返回两项。可追加 `&naive=0` 关闭。路由器使用自定义 UA 时可追加 `&client=fancyss`、`&client=fancyss-lite` 或 `&client=passwall`。HY2 使用标准链接并在启用跳跃时传递 mport 和 hop-interval，实际支持取决于插件版本。
+`sub=5` 仅对 v2rayN 增强、Shadowrocket、Fancyss Full 和 PassWall 追加有权限的 NaiveProxy 节点。h2 和 h3 分别生成 naive+https 和 naive+quic，dual 同时返回两项。可追加 `&naive=0` 关闭。路由器使用自定义 UA 时可追加 `&client=fancyss`、`&client=fancyss-lite` 或 `&client=passwall`。HY2 使用标准链接并在启用跳跃时传递 mport 和 hop-interval，实际支持取决于插件版本。
