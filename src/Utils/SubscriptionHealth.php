@@ -28,6 +28,9 @@ final class SubscriptionHealth
                         $row['protocol']='MASQUE';
                         if (!$item || !AppURI::masqueEndpoint($item)['tls']['enabled']) throw new \RuntimeException();
                         $row['sing']='1.15 专用';
+                        if (!AppURI::smartURI($item,'v2rayn') || !AppURI::smartURI($item,'v2rayng')) throw new \RuntimeException();
+                        $row['uri']='v2rayN 增强 / v2rayNG';
+                        $row['meta']='过滤';
                         continue;
                     }
                     $i=AppURI::normalizeItem($item);
@@ -37,8 +40,13 @@ final class SubscriptionHealth
                     $dedicated=$n->sort==19;
                     $uri=$dedicated?AppURI::getNaiveURI($item):AppURI::getV2RayNURI($item);
                     if (!$meta || !$uri || (!$dedicated && !AppURI::getShadowrocketURI($item))) throw new \RuntimeException();
-                    $row['uri']=$row['meta']=$dedicated?'专用':'通过';
-                    $row['sing']=$sing?$row['meta']:'过滤';
+                    $row['meta']=$dedicated?'专用':($i['type']==='trojan'?'过滤':'通过');
+                    $targets=[];
+                    foreach (['v2rayn'=>'电脑增强','v2rayng'=>'安卓','shadowrocket'=>'小火箭','fancyss'=>'梅林','passwall'=>'PassWall'] as $client=>$label) {
+                        if (SubscriptionSpec::supports($item['type'],$client)) $targets[]=$label;
+                    }
+                    $row['uri']=$targets?implode(' / ',$targets):'过滤';
+                    $row['sing']=$sing?($dedicated?'专用':'通过'):'过滤';
                     if (!$sing) {
                         ++$counts['filtered'];
                         $row['status'][]=$i['net']==='xhttp'?'sing-box 不支持 XHTTP':(!empty($i['encryption'])?'sing-box 不支持 VLESS Encryption':'目标格式不兼容');

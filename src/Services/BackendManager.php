@@ -51,13 +51,18 @@ final class BackendManager
         return bin2hex(sodium_crypto_sign_publickey_from_secretkey($this->key));
     }
 
-    private const AGENT_VERSION='1.4.1';
+    private const AGENT_VERSION='1.5.1';
     private function agentPackage($arch)
     {
         $this->check(in_array($arch,['amd64','arm64'],true));
         $path=__DIR__.'/../../public/manager/linux-'.$arch;
         $this->check(is_file($path) && is_file($path.'.sig'),'请先恢复签名安装包');
-        return ['kind'=>'agent','arch'=>$arch,'version'=>self::AGENT_VERSION,'digest'=>hash_file('sha256',$path)];
+        $binary=file_get_contents($path);
+        $signature=file_get_contents($path.'.sig');
+        $this->check($binary!==false && strlen($signature)===SODIUM_CRYPTO_SIGN_BYTES &&
+            sodium_crypto_sign_verify_detached($signature,$binary,sodium_crypto_sign_publickey_from_secretkey($this->key)),
+            'Agent 安装包验签失败，请检查签名和版本');
+        return ['kind'=>'agent','arch'=>$arch,'version'=>self::AGENT_VERSION,'digest'=>hash('sha256',$binary)];
     }
 
     public function naiveStatus()

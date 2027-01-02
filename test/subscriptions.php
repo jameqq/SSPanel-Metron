@@ -99,4 +99,9 @@ if (isset($argv[1]) && $argv[1]==='fixtures') {
     echo 'META '.json_encode(['proxies'=>$meta],JSON_UNESCAPED_SLASHES).PHP_EOL;
     echo 'SING '.json_encode(['outbounds'=>$sb]).PHP_EOL;
 }
+foreach (['v2rayn','v2rayng','shadowrocket','generic','v2rayn-uri','fancyss','passwall','fancyss-lite'] as $client) {
+    expect(S::supports('masque',$client)===in_array($client,['v2rayn','v2rayng'],true),'MASQUE matrix '.$client);
+    expect(!S::supports('trojan',$client) && S::supports('vless',$client),'smart protocol guard '.$client);
+    expect(S::supports('naive',$client)===in_array($client,['v2rayn','shadowrocket','fancyss','passwall'],true),'Naive matrix '.$client);
+}
 echo "Contract tests passed\n";

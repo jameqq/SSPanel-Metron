@@ -429,6 +429,58 @@ func (a *agent) undo(j *journal) {
 		}
 	}
 }
+
+// Only gate upgrades. Recovery and manual backups must stay available.
+func queueRisk(i Instance, now time.Time) string {
+	root := i.Queue
+	if root == "" && i.Kind == "shell" {
+		root = "/etc/XrayR/.traffic"
+	}
+	if !filepath.IsAbs(root) {
+		return "queue_unreadable"
+	}
+	dirs, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		return ""
+	}
+	if err != nil {
+		return "queue_unreadable"
+	}
+	for _, dir := range dirs {
+		if !dir.IsDir() || len(dir.Name()) < 66 {
+			continue
+		}
+		for _, id := range i.Nodes {
+			if dir.Name()[64:] != fmt.Sprintf("-%d", id) {
+				continue
+			}
+			files, err := os.ReadDir(filepath.Join(root, dir.Name()))
+			if err != nil {
+				return "queue_unreadable"
+			}
+			for _, f := range files {
+				if strings.HasSuffix(f.Name(), ".json.bad") {
+					return "queue_isolated"
+				}
+				if !strings.HasSuffix(f.Name(), ".json") {
+					continue
+				}
+				info, err := f.Info()
+				if os.IsNotExist(err) {
+					continue
+				}
+				if err != nil {
+					return "queue_unreadable"
+				}
+				if now.Sub(info.ModTime()) >= 2*time.Minute {
+					return "queue_stale"
+				}
+			}
+		}
+	}
+	return ""
+}
+
 func (a *agent) perform(j *journal) {
 	i, job := j.Old, j.Task
 	if job.Action != "upgrade" && job.Action != "restart" && job.Action != "backup" && job.Action != "rollback" {
@@ -498,6 +550,12 @@ func (a *agent) perform(j *journal) {
 	if job.Action == "rollback" {
 		j.Last.Detail = "bad_backup"
 		if _, e := a.openBackup(i, job.Restore); e != nil {
+			return
+		}
+	}
+	if job.Action == "upgrade" {
+		if reason := queueRisk(i, time.Now()); reason != "" {
+			j.Last.Detail = reason
 			return
 		}
 	}

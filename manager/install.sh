@@ -121,9 +121,9 @@ if [[ ${2:-} == update ]];then
     exit 6
 fi
 if [[ "$mode" == full ]];then
-    ref=82a5620fffb0c43bceafff9ed1b80fc4cdcb1cbe
+    ref=ccf0ed059810c365700b4da29996b3bd95fb2b77
     curl --max-time 60 --retry 2 -fsS "https://raw.githubusercontent.com/jameqq/XrayR-release1/$ref/install.sh" -o "$tmp/upstream"
-    echo "7de15d6fd9a1acd41ca870bf472fce05599b669f1a62099baecde94545298dba  $tmp/upstream" | sha256sum -c -
+    echo "1e5bda48e52efda5021296e5ab53254adfc16a500cb1cf479a6b0f06c40834b3  $tmp/upstream" | sha256sum -c -
     # The pinned installer already leaves a new service stopped for manual configuration.
     sed -e "s|/master\"$|/$ref\"|" "$tmp/upstream" > "$tmp/install-backend"
     bash -n "$tmp/install-backend"

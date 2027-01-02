@@ -81,11 +81,11 @@
  <details><summary style="cursor:pointer;color:var(--blue)">更新订阅后无法连接？</summary><p>请先核对剩余额度和到期日，在客户端更新订阅并重新选择节点。若只有一条线路异常，请查看<a href="/user/node">节点状态</a>，提交工单时附节点名和失败时间，请勿发送订阅链接。</p></details>
  </div>
 </section>
-<script defer src="/assets/node457/usage.js?v=smart3"></script>
+<script defer src="/assets/node457/usage.js?v=smart4"></script>
 <div class="ub-tools">
  <section id="home-subscription" class="ub-card">
   <h3>订阅管理</h3>
-  <p class="ub-caption">智能通用订阅支持电脑 v2rayN、安卓 v2rayNG、iOS Shadowrocket、梅林 Fancyss 和 OpenWrt PassWall。电脑增强版、iOS Shadowrocket、Fancyss Full 和 PassWall 可接收 NaiveProxy，需安装相应内核。识别有误时可手动选择。Clash 用户请选择 ClashMeta。</p>
+  <p class="ub-caption">智能通用订阅支持电脑 v2rayN、安卓 v2rayNG、iOS Shadowrocket、梅林 Fancyss 和 OpenWrt PassWall。电脑增强版、iOS Shadowrocket、Fancyss Full 和 PassWall 可接收 NaiveProxy，需安装相应内核。MASQUE 仅向适配的 v2rayN 增强版和 v2rayNG 下发，Shadowrocket 暂不下发此认证格式。识别有误时可手动选择。Clash 用户请选择 ClashMeta。</p>
   <div class="ub-subs" id="ub-subs">{include file='include/index/sub_button.tpl'}</div>
   <button hidden type="button" id="ub-more" aria-controls="ub-subs" aria-expanded="false">更多客户端</button>
   <details class="mt-3">

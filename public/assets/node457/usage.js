@@ -106,6 +106,14 @@
     get('period').textContent='本周期 '+date(d.period.start)+' 起 · 已扣 '+fmt(d.used)+(pct>=100?' · 额度已用完':pct>=90?' · 额度即将用尽':'');
     if(left>0&&!d.period.expiresFirst&&d.quota>d.used){
      get('period').textContent+=' · 至重置日每天可用约 '+fmt((d.quota-d.used)/left);
+     const week=d.series.slice(-8,-1);
+     if(week.length===7&&week.every(n=>Number.isFinite(n)&&n>=0)&&+d.since<=d.first+22*86400){
+      const avg=week.reduce((sum,n)=>sum+n,0)/7;
+      if(avg>0){
+       const days=Math.floor((d.quota-d.used)/avg);
+       get('period').textContent+=' · 近 7 个完整日平均计费 '+fmt(avg)+'/天，'+(days>=left?'预计可用至重置日':days?'预计还可用 '+days+' 天':'预计不足 1 天');
+      }
+     }
     }
    }
    const expiry=get('expiry');

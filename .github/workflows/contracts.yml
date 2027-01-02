@@ -1,0 +1,18 @@
+name: Panel and Agent checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          php test/subscriptions.php
+          php manager/node-alerts-test.php
+          node --check public/assets/node457/manager.js
+          node --check public/assets/node457/usage.js
+          bash -n manager/install.sh
+          bash -n manager/backup.sh
+      - run: go test ./...
+        working-directory: manager/agent

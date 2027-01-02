@@ -42,7 +42,14 @@ PHP
 mysqldump --defaults-extra-file="$B/db.cnf" --no-tablespaces --single-transaction --quick --routines --events --triggers --hex-blob --databases "$(cat "$B/db.name")" | gzip -1 > "$B/database.sql.gz"
 rm "$B/db.cnf"
 gzip -cd "$B/database.sql.gz"|awk '/CREATE TABLE .bm_job./{job=1} /CREATE TABLE .user./{u=1} END{if(!job||!u)exit 1}'
-tar --exclude='*/storage/logs/*' --exclude='*/storage/framework/cache/*' --exclude='*/storage/framework/smarty/compile/*' --exclude='*/storage/manager/probe.sock' --exclude='*/.git' -czf "$B/website.tar.gz" -C /www/wwwroot SSPanel-Metron
+# Probe and monitoring caches change while the site archive is being read.
+mkdir -p "$B/stage/SSPanel-Metron/storage"
+cp -a storage/manager "$B/stage/SSPanel-Metron/storage/"
+rm -f "$B/stage/SSPanel-Metron/storage/manager/probe.sock"
+tar --exclude='*/storage/logs/*' --exclude='*/storage/framework/cache/*' --exclude='*/storage/framework/smarty/compile/*' --exclude='*/storage/manager/probe.sock' --exclude='*/.git' --exclude='SSPanel-Metron/storage/manager' -cf "$B/website.tar" -C /www/wwwroot SSPanel-Metron
+tar rf "$B/website.tar" -C "$B/stage" SSPanel-Metron/storage/manager
+tar -xOf "$B/website.tar" SSPanel-Metron/storage/manager/secret | cmp - storage/manager/secret
+gzip -1 "$B/website.tar"
 tar tzf "$B/website.tar.gz" > "$B/files"
 for f in config/.config.php storage/manager/secret storage/manager/probe-user src/Services/BackendManager.php;do grep -Fxq "SSPanel-Metron/$f" "$B/files";done
 cd /

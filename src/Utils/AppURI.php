@@ -155,6 +155,7 @@ class AppURI
 
     public static function smartURI(array $item,string $client): ?string
     {
+        if (!SubscriptionSpec::supports($item['type'],$client)) return null;
         if ($item['type']==='masque') {
             if ($client==='v2rayng') {
                 // URI userinfo activates WARP in v2rayNG. Use its JSON headers field for Basic auth.
@@ -166,7 +167,6 @@ class AppURI
                 return 'masque://'.self::uriHost($item['address']).':'.$item['port'].'?'.$query.'#'.rawurlencode($item['remark']);
             }
             // Shadowrocket's key-based MASQUE profile cannot carry these Basic credentials.
-            if ($client!=='v2rayn') return null;
             $record=['ConfigVersion'=>4,'ConfigType'=>14,'Remarks'=>$item['remark'],'Address'=>$item['address'],
                 'Port'=>(int)$item['port'],'Username'=>$item['username'],'Password'=>$item['passwd'],
                 'StreamSecurity'=>'tls','Sni'=>$item['sni'],'AllowInsecure'=>'false',
@@ -176,14 +176,11 @@ class AppURI
         }
         if ($item['type']==='naive') {
             if ($client==='shadowrocket') return self::getShadowrocketURI($item);
-            return in_array($client,SubscriptionSpec::NAIVE_CLIENTS,true)?self::getNaiveURI($item):null;
+            return self::getNaiveURI($item);
         }
-        if (!in_array($item['type'],SubscriptionSpec::MIXED,true)) return null;
-        if ($client==='fancyss-lite' && $item['type']==='tuic') return null;
         if ($item['type']==='hysteria2' && in_array($client,['fancyss','fancyss-lite','passwall'],true)) {
             return self::getV2RayNURI($item,true);
         }
-        if ($client==='v2rayng' && in_array($item['type'],['anytls','tuic'],true)) return null;
         if ($client==='shadowrocket') return self::getShadowrocketURI($item);
         if ($client!=='v2rayn' || $item['type']!=='hysteria2') return self::getV2RayNURI($item);
 

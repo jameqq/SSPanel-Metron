@@ -31,21 +31,22 @@ function select(p,options,selected){
 }
 function openTab(t){epoch++;page=0;tab=t;query=group=kind=sort=state='';chosen.clear();watch=0;reload()}
 async function request(body,light=false){
- const res=await fetch('/admin/backend/data'+(body?'':'?'+new URLSearchParams({tab,page,uid,node,light:+light})),body?{method:'POST',headers:{'Content-Type':'application/json','X-Manager-CSRF':d.csrf},body:JSON.stringify(body)}:{cache:'no-store'});
+ const res=await fetch('/admin/backend/data'+(body?'':'?'+new URLSearchParams({tab,page,uid,node,light:+light})),body?{method:'POST',headers:{'Content-Type':'application/json','X-Manager-CSRF':d.csrf},body:JSON.stringify(body)}:{cache:'no-store',signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(20000):undefined});
  if(res.redirected)throw Error('登录已过期，请重新登录');
  const data=await res.json();
  if(!res.ok)throw Error(data.error||'读取失败');return data
 }
-let fullAt=0;
+let fullAt=0,retryAt=0;
 async function reload(poll){
+ if(poll===true&&Date.now()<retryAt)return;
  if(busy){queued=true;return}busy=true;const at=epoch;
  try{
  const light=poll===true&&d&&[0,1,2,4,7].includes(tab)&&Date.now()-fullAt<60000;
  const next=await request(null,light);if(epoch!==at)return;
  if(light)next.releases=d.releases;else fullAt=Date.now();
  if(tab===9){d={...d,time:next.time,csrf:next.csrf,review:next.review}}else d=next;
- if(watch)history=await request({op:'monitor',id:watch,hours});if(epoch!==at)return;render();el('time').textContent='最近同步 '+date(d.time)}
- catch(e){el('time').textContent='未能更新，请刷新或重新登录'}
+ if(tab===6&&watch)history=await request({op:'monitor',id:watch,hours});if(epoch!==at)return;retryAt=0;render();el('time').textContent='最近同步 '+date(d.time)}
+ catch(e){retryAt=Date.now()+60000;el('time').textContent='未能更新，请刷新或重新登录'}
  finally{busy=false;if(queued){queued=false;reload()}}
 }
 function field(name,title,type='text',options){
@@ -299,8 +300,9 @@ function fleet(bound){
 }
 function review(){
  const form=item(content,'form',null,'bm-tools'),user=item(form,'input'),nid=item(form,'input');
- for(const [e,v,t] of [[user,uid,'用户 ID'],[nid,node,'节点 ID']]){e.type='number';e.min='1';e.placeholder=t;e.value=v}
+ for(const [e,v,t] of [[user,uid,'用户 ID'],[nid,node,'节点 ID']]){e.type='number';e.min='1';e.placeholder=t;e.setAttribute('aria-label',t);e.value=v}
  item(form,'button','查询最近 24 小时','primary').type='submit';
+ button(form,'清空筛选',()=>{user.value=nid.value=uid=node='';epoch++;reload()}).type='button';
  form.onsubmit=e=>{e.preventDefault();uid=user.value;node=nid.value;epoch++;reload()};
  const fmt=v=>(Number(v||0)/1048576).toFixed(2)+' MiB';
  const data=d.review;
@@ -312,7 +314,7 @@ function review(){
    const line=item(sheet,'div',null,'bm-review');
    for(const [k,v] of Object.entries(row)){
     const cell=item(line,'div');item(cell,'small',k);
-    item(cell,'b',v==null?'—':/时间|上报于|发生于/.test(k)?date(v):/流量|实扣|补报|积压字节|原始|计费|未扣/.test(k)&&v>=0?fmt(v):String(v))
+    item(cell,'b',v==null?'—':/时间|上报于|发生于/.test(k)?(+v?date(v):'未确认'):/流量|实扣|补报|积压字节|原始|计费|未扣/.test(k)&&v>=0?fmt(v):String(v))
    }
   }
  }
@@ -413,7 +415,7 @@ function render(){
   const row=item(box,'div',null,'bm-line'),head=item(row,'div',null,'bm-head');
   item(head,'h3','#'+j.id+' · '+j.name+' · '+text(j.action));item(head,'span',text(j.state),'status '+(j.state==='ok'?'ok':['pending','running'].includes(j.state)?'idle':'bad'));
   item(row,'p',j.ref+' · 批次 '+j.batch+' '+text(j.batch_state)+' · '+date(j.updated));
-  if(j.detail)item(row,'small',({inventory:'实例检查',backup:'备份检查',probe_required:'旧版 Agent 缺少本地探针，请先更新 Agent',preflight:'检查近期心跳和双向流量',probe_api:'面板或节点心跳不可用，未切换',probe_offline:'实例未运行，未切换',probe_local:'本机探针配置不完整或检测失败',probe_idle:'空闲节点未通过主动验证，未切换。请检查测试账号权限和线路连通性',probe_start:'等待切换后的新心跳与流量',download:'下载与校验',applying:'切换版本',verify:'验证服务',healthy:'验证通过',saved:'已备份',restored:'已恢复',out_of_memory:'内存耗尽，系统终止 Agent，请核查资源后重试',inode_low:'可用文件索引不足 32 个，已中止操作',memory_low:'可用内存不足 64 MiB，未切换',disk:'磁盘可用空间不足或无法读取',interrupted:'Agent 执行中断，请核对系统日志和当前版本',bad_backup:'备份无效',rollback:'回滚待核实',accepted:'已领取'})[j.detail]||text(j.detail));
+  if(j.detail)item(row,'small',({queue_stale:'存在超过 2 分钟未确认的流量，已停止升级。请检查面板通信并等待补报',queue_isolated:'发现隔离账单，已停止升级。请先核查流量队列',queue_unreadable:'无法读取流量队列，请核查挂载及权限',inventory:'实例检查',backup:'备份检查',probe_required:'旧版 Agent 缺少本地探针，请先更新 Agent',preflight:'检查近期心跳和双向流量',probe_api:'面板或节点心跳不可用，未切换',probe_offline:'实例未运行，未切换',probe_local:'本机探针配置不完整或检测失败',probe_idle:'空闲节点未通过主动验证，未切换。请检查测试账号权限和线路连通性',probe_start:'等待切换后的新心跳与流量',download:'下载与校验',applying:'切换版本',verify:'验证服务',healthy:'验证通过',saved:'已备份',restored:'已恢复',out_of_memory:'内存耗尽，系统终止 Agent，请核查资源后重试',inode_low:'可用文件索引不足 32 个，已中止操作',memory_low:'可用内存不足 64 MiB，未切换',disk:'磁盘可用空间不足或无法读取',interrupted:'Agent 执行中断，请核对系统日志和当前版本',bad_backup:'备份无效',rollback:'回滚待核实',accepted:'已领取'})[j.detail]||text(j.detail));
   if(j.steps){
    const log=item(row,'details');item(log,'summary','执行记录 · '+JSON.parse(j.expected||'[]').map(id=>'#'+id).join(' '));
    const steps=JSON.parse(j.steps);

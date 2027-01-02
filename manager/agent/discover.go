@@ -192,15 +192,17 @@ func inspect(name, panel string) (Instance, bool) {
 		}
 	}
 	durable := false
+	best := -1
 	for _, m := range r.Mounts {
 		if m.Destination == "/etc/XrayR" && m.Type == "bind" {
 			i.Config = filepath.Join(m.Source, "config.yml")
-			if strings.HasPrefix(queue, "/etc/XrayR/") {
-				i.Queue = filepath.Join(m.Source, strings.TrimPrefix(queue, "/etc/XrayR/"))
-			}
 		}
-		if (m.Type == "bind" || m.Type == "volume") && m.RW && (queue == m.Destination || strings.HasPrefix(queue, m.Destination+"/")) {
-			durable = true
+		if len(m.Destination) > best && (queue == m.Destination || strings.HasPrefix(queue, m.Destination+"/")) {
+			best = len(m.Destination)
+			durable = (m.Type == "bind" || m.Type == "volume") && m.RW && filepath.IsAbs(m.Source)
+			if durable {
+				i.Queue = filepath.Join(m.Source, strings.TrimPrefix(queue, m.Destination))
+			}
 		}
 	}
 	if i.Config == "" && !strings.Contains(strings.ToLower(i.Image+" "+name), "xrayr") {

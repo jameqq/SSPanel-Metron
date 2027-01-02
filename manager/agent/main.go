@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const version = "1.5.0"
+const version = "1.5.1"
 
 var home = "/var/lib/metron-agent"
 var errSafe = errors.New("safety check failed")

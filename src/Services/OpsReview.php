@@ -13,6 +13,9 @@ final class OpsReview
         if($uid){$where.=' AND user_id=?';$args[]=$uid;}
         if($node){$where.=' AND node_id=?';$args[]=$node;}
         $data=[];
+        if($uid){
+            $data['最近 24 个整点时段 · 按采集时间核对']=$m->rows("SELECT COUNT(DISTINCT node_id) 节点数,COALESCE(SUM(raw_bytes),0) 原始,COALESCE(SUM(billed),0) 计费,COALESCE(SUM(prior_bytes),0) 未扣,COALESCE(SUM(billed-prior_bytes),0) 实扣,COALESCE(SUM(late_bytes),0) 补报 FROM ops_hour $where",$args);
+        }
         $data['本小时及之前 23 个整点时段 · 用量前 30 项']=$m->rows("SELECT user_id 用户,node_id 节点,SUM(raw_bytes) 原始,SUM(billed) 计费,SUM(billed-prior_bytes) 实扣,SUM(prior_bytes) 未扣,SUM(late_bytes) 补报 FROM ops_hour $where GROUP BY user_id,node_id ORDER BY SUM(billed) DESC LIMIT 30",$args);
         if($uid||$node){
             $data['逐小时分节点 · 实扣最高的 30 项，综合倍率按计费除以原始计算']=$m->rows("SELECT hour_at 开始时间,node_id 节点,user_id 用户,SUM(raw_bytes) 原始,ROUND(SUM(billed)/NULLIF(SUM(raw_bytes),0),4) 综合倍率,SUM(billed) 计费,SUM(prior_bytes) 未扣,SUM(billed-prior_bytes) 实扣,SUM(late_bytes) 补报 FROM ops_hour $where GROUP BY hour_at,node_id,user_id ORDER BY SUM(billed-prior_bytes) DESC,hour_at DESC LIMIT 30",$args);
@@ -26,7 +29,7 @@ final class OpsReview
             $data['操作记录']=$m->rows('SELECT event_at 时间,action 操作 FROM ops_event WHERE user_id=? ORDER BY event_at DESC LIMIT 15',[$uid]);
             $data['最近登录 · 按来源分组']=$m->rows('SELECT LEFT(SHA2(ip,256),8) 来源标识,MAX(datetime) 最近时间,COUNT(*) 次数 FROM login_ip WHERE userid=? AND datetime>=? GROUP BY ip ORDER BY MAX(datetime) DESC LIMIT 10',[$uid,$from]);
         }
-        $data['上报队列 · 未知积压显示 -1']=$m->rows("SELECT node_id 节点,version 版本,last_report 上报于,pending 待上报,isolated 隔离,queue_bytes 积压字节,clock_gap 时差秒,latency_ms 请求毫秒 FROM ops_node WHERE ".($node?'node_id=?':'pending>0 OR isolated>0 OR queue_bytes>0')." ORDER BY pending DESC LIMIT 40",$node?[$node]:[]);
+        $data['上报队列 · 未知积压显示 -1']=$m->rows("SELECT node_id 节点,version 版本,polled 拉取时间,applied 确认时间,last_report 上报于,pending 待上报,IF(pending>0 AND oldest>0,GREATEST(0,UNIX_TIMESTAMP()-oldest),0) 积压秒,isolated 隔离,failures 失败次数,queue_bytes 积压字节,clock_gap 时差秒,latency_ms 请求毫秒 FROM ops_node WHERE ".($node?'node_id=?':'pending>0 OR isolated>0 OR queue_bytes>0 OR ABS(clock_gap)>=120')." ORDER BY isolated DESC,pending DESC LIMIT 40",$node?[$node]:[]);
         $data['重复与冲突 · 按收到时间汇总']=$m->rows("SELECT node_id 节点,SUM(duplicates) 已去重,SUM(conflicts) 批次冲突 FROM ops8_reports WHERE hour_at>=? ".($node?'AND node_id=?':'')." GROUP BY node_id ORDER BY SUM(conflicts) DESC LIMIT 40",$node?[$args[0],$node]:[$args[0]]);
         if(!$uid&&!$node){
             $data['单小时实扣超过当前套餐 · 仅提示核查，不自动改账']=$m->rows("SELECT o.user_id 用户,o.hour_at 开始时间,SUM(o.billed-o.prior_bytes) 实扣,SUM(o.late_bytes) 补报,u.transfer_enable 套餐流量 FROM ops_hour o JOIN user u ON u.id=o.user_id WHERE o.hour_at>=? AND u.transfer_enable>0 GROUP BY o.user_id,o.hour_at,u.transfer_enable HAVING SUM(o.billed-o.prior_bytes)>u.transfer_enable ORDER BY o.hour_at DESC LIMIT 20",[$args[0]]);

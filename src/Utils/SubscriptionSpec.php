@@ -32,6 +32,15 @@ final class SubscriptionSpec
         return $choice==='v2rayn'?'v2rayn':'v2rayn-uri';
     }
 
+    public static function supports(string $type,string $client): bool
+    {
+        if ($type==='masque') return in_array($client,['v2rayn','v2rayng'],true);
+        if ($type==='naive') return in_array($client,self::NAIVE_CLIENTS,true);
+        if (!in_array($type,self::MIXED,true)) return false;
+        if ($client==='fancyss-lite' && $type==='tuic') return false;
+        return $client!=='v2rayng' || !in_array($type,['anytls','tuic'],true);
+    }
+
     public static function logLabel(string $type): string
     {
         if (!preg_match('~^5/([a-z0-9-]+)/([0-9]+)$~D',$type,$m)) return $type;

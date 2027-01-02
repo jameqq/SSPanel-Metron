@@ -97,6 +97,10 @@ $checks=[
     '主动探针'=>is_file($dir.'/probe-user') && file_exists($dir.'/probe.sock'),
     '版本同步'=>($sync['checked']??0)>time()-2700 && ($sync['docker']['checked']??0)>time()-2700 && !empty($sync['ok']) && !empty($sync['docker']['ok']),
 ];
+$queueIssues=$m->rows("SELECT node_id FROM ops_node WHERE polled>=? AND
+    (isolated>0 OR (pending>0 AND oldest>0 AND oldest<=?) OR ABS(clock_gap)>=120)
+    ORDER BY isolated DESC,pending DESC,node_id LIMIT 10",[time()-300,time()-300]);
+$checks['节点积压、隔离或时钟异常']=!$queueIssues;
 $hour=(int)(time()/3600)*3600;
 $checks['流量上报批次冲突']=!$m->rows('SELECT node_id FROM ops8_reports WHERE hour_at>=? AND conflicts>0 LIMIT 1',[$hour-3600]);
 $checks['管理员验证连续失败']=!$m->rows("SELECT actor FROM (SELECT actor,action,stamp FROM bm_audit ORDER BY id DESC LIMIT 500) recent WHERE action='denied' AND stamp>? GROUP BY actor HAVING COUNT(*)>=5 LIMIT 1",[time()-300]);
@@ -118,6 +122,8 @@ foreach($checks as $label=>$healthy){
     $was=$state[$label]??0;
     $next=$healthy?0:min(3,$was+1);
     $detail=($label==='单小时实扣超过当前套餐' && $spikes)?' · 用户 #'.implode(' #',array_unique(array_column($spikes,'user_id'))):'';
+    if($label==='节点积压、隔离或时钟异常' && $queueIssues)
+        $detail=' · 节点 #'.implode(' #',array_column($queueIssues,'node_id')).' · 详见运维中心流量核查';
     if(($was===3)!==($next===3) && !notifyOps($label.($healthy?'已恢复':'异常，请核查').$detail))continue;
     $state[$label]=$next;
 }
